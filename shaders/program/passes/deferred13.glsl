@@ -321,7 +321,9 @@ void main() {
     #endif
     vec3 viewDir  = normalize(mat3(gbufferModelViewInverse) * (-viewPos));
     vec2 jitterNdc = currentTaaJitterNdc();
-    vec2 lightmap = mat.isHand ? handLightmap : rasterFaceLightmap(mat, worldPos, viewPos, res, jitterNdc);
+    // Use the terrain mesh's lightmap so the same face keeps its lighting when
+    // its neighbours leave the screen or disappear behind foreground geometry.
+    vec2 lightmap = mat.isHand ? handLightmap : vec2(mat.blockLight, mat.skyLight);
     #ifdef DISTANT_HORIZONS
         if (distant) lightmap.x = distantBlockLightAt(worldPos, mat.geoNormal, lightmap.x);
     #endif
