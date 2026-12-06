@@ -147,7 +147,7 @@ Vanilla textures do not include PBR maps. Add a **LabPBR 1.3** resource pack for
 <summary>How Luminuet is built</summary>
 
 - **Non-GS voxelization + Voxel Global Reflections (VGR)**: terrain is voxelized directly in the shadow vertex stage without a geometry shader using dual geometry tracks (compact 6-face descriptors for full cubes + triangle records for stairs/slabs/fences) and a **16³ → 4³ → 1³** occupancy hierarchy. Single-bounce VGR shades hits with the fast raster lighting model + segment aerial perspective.
-  - Voxelization: [`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl), [`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl) (optional entities).
+  - Voxelization: [`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl), [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl) (optional entities).
   - Reflection tracing & hybrid handover: [`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl), [`deferred19.glsl`](shaders/program/passes/deferred19.glsl), [`TranslucentSSR.glsl`](shaders/lib/TranslucentSSR.glsl).
 - **Sharpness-aware SSR → VGR handover**: inside the voxel volume, Hi-Z SSR evaluates camera grazing incidence and reflection-to-camera pixel stretch so blurred grazing screen pixels smoothly yield to full-resolution VGR, while distant out-of-grid reflections retain SSR.
 - **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, multi-bounce GTAO, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)).

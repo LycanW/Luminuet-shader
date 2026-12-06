@@ -3,7 +3,7 @@
 
 #define TRACE_HIGH_PRIM_GUARD
 #define TRACE_TERRAIN_GROUPS
-#include "/lib/SceneGeo.glsl"
+#include "/fx/lib/SceneGeo.glsl"
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/fx/lib/RasterLighting.glsl"

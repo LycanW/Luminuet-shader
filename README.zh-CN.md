@@ -147,7 +147,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并微调云型、�
 <summary>实现概览</summary>
 
 - **无几何着色器体素化 + 体素全局反射（VGR）**：地形在阴影顶点阶段以 Non-GS 方式捕获至双轨道数据结构（完整方块用紧凑 6 面描述符，非完整方块用三角形列表），配合 **16³ → 4³ → 1³** 占用层级跳过空白区域。单跳 VGR 命中后直接复用快速光栅光照模型与分段大气透视一步着色。
-  - 体素捕获：[`TerrainShadowVertex.glsl`](shaders/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/lib/SceneVoxelization.glsl)、[`ShadowGeometry.glsl`](shaders/program/ShadowGeometry.glsl)（可选实体）。
+  - 体素捕获：[`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl)、[`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl)（可选实体）。
   - 反射追踪与混合交棒：[`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl)、[`deferred19.glsl`](shaders/program/passes/deferred19.glsl)、[`TranslucentSSR.glsl`](shaders/lib/TranslucentSSR.glsl)。
 - **清晰度感知的 SSR → VGR 智能交棒**：在体素网格覆盖范围内，Hi-Z SSR 根据主视角入射角与反射拉伸比动态让权，防止大角度发糊的屏幕像素抢占高分辨率 VGR；超出体素范围则自动保留 SSR 覆盖远景。
 - **共享 `Lumi-FX` 视觉核心**：体积云、物理大气、银河、末地星云、方块视差、水体光学、多重反弹 GTAO、FSR 3.1 TAAU 与相机测光均由 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供。
