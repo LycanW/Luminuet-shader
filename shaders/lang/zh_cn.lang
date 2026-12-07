@@ -36,6 +36,8 @@ option.PATH_GUIDING=L1 球谐路径引导 (vMF)
 option.SPECULAR_REFLECTIONS=镜面反射
 option.VOXEL_GLOBAL_REFLECTIONS=体素全局反射 (VGR)
 option.VOXEL_GLOBAL_REFLECTIONS.comment=SSR 未命中时通过单次体素追踪补全屏幕外、玩家背后与室内反射。
+option.LPV_BLOCK_LIGHT=彩色方块光 (LPV)
+option.LPV_BLOCK_LIGHT.comment=在世界空间的体素网格中传播附近发光方块的颜色。超出光照体积时，地形渐变回原版光照贴图。
 option.ENTITY_REFLECTIONS=实体反射
 option.ENTITY_REFLECTIONS.comment=在体素反射中显示附近实体及其贴图。需开启镜面反射。
 option.shadowMapResolution=阴影贴图分辨率
@@ -131,7 +133,7 @@ option.CLOUD_SHADOWS.comment=让云层遮挡照到场景表面和反弹命中点
 option.DEBUG_VIEW=调试视图
 value.DEBUG_VIEW.0=关闭
 value.DEBUG_VIEW.1=漫反射 GI
-value.DEBUG_VIEW.2=降噪后漫反射 GI
+value.DEBUG_VIEW.2=GTAO 与弯曲法线
 value.DEBUG_VIEW.3=镜面反射
 value.DEBUG_VIEW.4=L1 SH 辐射度缓存
 value.DEBUG_VIEW.5=体素双轨覆盖 (绿=六面快轨 红=非立方图元)

@@ -14,6 +14,7 @@ out vec3  vGeoNormal;
 out vec4  vTangent;
 out vec3  vWorldPos;
 out float vSkyLight;
+out float vBlockLight;
 #ifndef TRANSLUCENT_ENTITY
 out float vBlockEmit;
 flat out int vMatId;
@@ -30,11 +31,12 @@ void main() {
     vTexCoord  = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     vColor     = gl_Color;
     vSkyLight  = saturate((gl_MultiTexCoord1.y - 8.0) / 232.0);
+    vBlockLight = saturate((gl_MultiTexCoord1.x - 8.0) / 232.0);
 
     #ifndef TRANSLUCENT_ENTITY
         if (renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) vColor.a = 1.0;
         int id = int(mc_Entity.x + 0.5);
-        vMatId = (id == 10001) ? 1 : ((id == 10003) ? 2 : 0);
+        vMatId = (id == 10001) ? 1 : ((id == 10003 || id == 10004) ? 2 : 0);
         // On fluid faces Iris supplies the host block's emission (e.g. waterlogged amethyst).
         vBlockEmit = vMatId == 1 ? 0.0 : saturate(at_midBlock.w / 15.0);
     #endif
@@ -56,6 +58,7 @@ void main() {
 #include "/lib/VoxelGlobalReflection.glsl"
 #endif
 #include "/lib/WaterSurface.glsl"
+#include "/lib/LightPropagationVolume.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
 
 uniform sampler2D gtexture;
@@ -68,6 +71,7 @@ in vec3  vGeoNormal;
 in vec4  vTangent;
 in vec3  vWorldPos;
 in float vSkyLight;
+in float vBlockLight;
 #ifdef TRANSLUCENT_ENTITY
     const float vBlockEmit = 0.0;
     const int vMatId = 0;
@@ -227,6 +231,7 @@ void main() {
     #endif
 
     vec3 ambient = rasterSkyLighting(geoN, vSkyLight);
+    if (!isWater) ambient += lpvBlockLighting(vWorldPos, geoN, N, rasterBlockLighting(vBlockLight));
 
     float traceWeight = metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
     vec3 reflected = vec3(0.0);

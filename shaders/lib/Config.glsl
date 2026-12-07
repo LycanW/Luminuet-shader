@@ -17,12 +17,13 @@
 #define PRIM_END           0x001fffffu // 21 low bits, above every valid primitive index
 
 // ---- Feature Toggles (Luminuet Raster Pipeline) ----
+#define LPV_BLOCK_LIGHT
 #define SPECULAR_REFLECTIONS
 #define SPECULAR_SSR
 #define VOXEL_GLOBAL_REFLECTIONS
 #define ENTITY_REFLECTIONS
 
-#if defined(SPECULAR_REFLECTIONS) && defined(VOXEL_GLOBAL_REFLECTIONS)
+#if defined(LPV_BLOCK_LIGHT) || (defined(SPECULAR_REFLECTIONS) && defined(VOXEL_GLOBAL_REFLECTIONS))
     #define VOXEL_SCENE_ACTIVE
 #endif
 #define TAA_ENABLED

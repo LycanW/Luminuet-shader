@@ -6,6 +6,7 @@
 #include "/fx/lib/Water.glsl"
 #include "/fx/lib/WaterBeamField.glsl"
 #include "/fx/lib/RasterLighting.glsl"
+#include "/lib/LightPropagationVolume.glsl"
 #include "/fx/lib/DistantBlockLight.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -440,16 +441,19 @@ void main() {
     float horizonVisibility = 1.0;
     vec3 bentNormal = mat.geoNormal;
     if (mat.isHand) {
-        diffuseGI = rasterBlockLighting(handLightmap.x) + rasterSkyLighting(diffuseNormal, handLightmap.y);
+        vec3 handBlockGI = lpvBlockLighting(vec3(0.0), diffuseNormal, diffuseNormal, rasterBlockLighting(handLightmap.x));
+        diffuseGI = handBlockGI + rasterSkyLighting(diffuseNormal, handLightmap.y);
     } else {
         horizonVisibility = rasterGTAO(px, res, viewPos, mat.geoNormal, jitterNdc, bentNormal);
         // Rotate normal-map detail with the bent geometric normal.
         vec3 tiltAxis = cross(mat.geoNormal, bentNormal);
         vec3 tilt = cross(tiltAxis, diffuseNormal);
         vec3 skyNormal = diffuseNormal + tilt + cross(tiltAxis, tilt) / (1.0 + dot(mat.geoNormal, bentNormal));
-        float visibility = min(mat.vertexAO, horizonVisibility);
-        diffuseGI = gtaoMultiBounce(visibility, mat.albedo) * rasterSkyLighting(skyNormal, lightmap.y)
-                  + rasterBlockLighting(lightmap.x);
+        vec3 aoBounce = gtaoMultiBounce(horizonVisibility, mat.albedo);
+        vec3 blockGI = rasterBlockLighting(lightmap.x);
+        if (!distant) blockGI = lpvBlockLighting(worldPos, mat.geoNormal, diffuseNormal, blockGI);
+        diffuseGI = aoBounce * rasterSkyLighting(skyNormal, lightmap.y)
+                  + mix(vec3(1.0), aoBounce, 0.55) * blockGI;
     }
     #ifdef SPECULAR_REFLECTIONS
         bool deferredSpec = !mat.isHand && !distant && hasSpecularTrace(mat.roughness, mat.f0, false);

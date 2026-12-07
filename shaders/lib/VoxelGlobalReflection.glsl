@@ -7,6 +7,7 @@
 #include "/fx/lib/SkyShadow.glsl"
 #include "/fx/lib/Clouds.glsl"
 #include "/fx/lib/RasterLighting.glsl"
+#include "/lib/LightPropagationVolume.glsl"
 
 struct TraceHit {
     bool  hit;
@@ -474,7 +475,7 @@ TraceHit traceScene(vec3 worldOrigin, vec3 rayDir, int maxSteps, float atlasLod,
 
 // Single-bounce Voxel Global Reflection (VGR) fallback for Luminuet:
 // Traces one specular ray through the 160x96x160 voxel scene (+ optional entities) and shades
-// the hit in a single step using fast shadow map + raster sky lighting + LabPBR/block emission
+// the hit in a single step using fast shadow map + raster sky/block lighting + LabPBR/block emission
 // + segment aerial perspective. On miss, returns skyThroughput so the caller adds its sharp sky/cloud cache.
 vec3 traceVoxelGlobalReflection(vec3 rayOrig, vec3 rayDir, float roughness, int smoothSteps,
                               out float hitDist, out vec3 skyThroughput) {
@@ -516,7 +517,7 @@ vec3 traceVoxelGlobalReflection(vec3 rayOrig, vec3 rayDir, float roughness, int 
         }
     }
 
-    vec3 indirect = rasterSkyLighting(hit.normal, hit.skyLight);
+    vec3 indirect = rasterSkyLighting(hit.normal, hit.skyLight) + lpvBlockLighting(hit.worldPos, hit.normal, vec3(0.0));
     vec3 local = emissive + secondaryHitLighting(hit, rayDir, lightDir, direct, indirect, usesMirrorDirection(roughness));
 
     if (isEyeInWater == 0) {

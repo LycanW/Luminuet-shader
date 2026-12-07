@@ -5,6 +5,7 @@
 #include "/fx/lib/MirrorSky.glsl"
 #include "/fx/lib/DistantDepth.glsl"
 #include "/fx/lib/RasterLighting.glsl"
+#include "/lib/LightPropagationVolume.glsl"
 #ifdef VOXEL_GLOBAL_REFLECTIONS
 #include "/lib/VoxelGlobalReflection.glsl"
 #endif
@@ -270,7 +271,7 @@ void main() {
             vec3 skyFallback = (skyMask > 1e-4)
                              ? (usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : evalSky(reflDir, true))
                              : vec3(0.0);
-            vec3 indoorFallback = rasterBlockLighting(mat.blockLight) * 0.5;
+            vec3 indoorFallback = lpvBlockLighting(worldPos, mat.geoNormal, mat.shadeNormal, rasterBlockLighting(mat.blockLight)) * 0.5;
             fallbackCol = mix(indoorFallback, skyFallback, skyMask);
         #endif
         specularGI = mix(fallbackCol, ssrCol, ssrWeight);
