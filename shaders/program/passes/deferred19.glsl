@@ -172,35 +172,37 @@ float traceOpaqueSSR(ivec2 originPx, vec3 viewPos, vec3 viewR, out vec3 hitCol, 
 
 // Reuses unobstructed current-frame on-screen sky/clouds when inside the frustum,
 // and falls back to the 1536x512 paged cloud cache via evalMirrorSky elsewhere.
-vec3 opaqueReflectionSky(vec3 dir) {
+vec3 opaqueReflectionSky(vec3 dir, bool useMirrorCache, bool includeDisc) {
     vec3 screenSky = vec3(0.0);
     float coverage = 0.0;
     #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
-        vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
-        if (clip.w > 1e-5) {
-            vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
-            vec2 res = screenSize();
-            vec2 pos = uv * res - 0.5;
-            ivec2 p = ivec2(floor(pos));
-            if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
-                vec2 edge = min(pos, res - 1.0 - pos);
-                float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
-                vec2 f = fract(pos);
-                ivec2 guideOffset = prevGuideOffset(frameCounter);
-                for (int i = 0; i < 4; ++i) {
-                    ivec2 corner = ivec2(i & 1, i >> 1);
-                    ivec2 q = p + corner;
-                    if (texelFetch(prevGuideTex, q + guideOffset, 0).w != 0.0) continue;
-                    vec2 w = mix(1.0 - f, f, vec2(corner));
-                    float weight = edgeFade * w.x * w.y;
-                    screenSky += weight * texelFetch(colortex5, q, 0).rgb;
-                    coverage += weight;
+        if (useMirrorCache) {
+            vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
+            if (clip.w > 1e-5) {
+                vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
+                vec2 res = screenSize();
+                vec2 pos = uv * res - 0.5;
+                ivec2 p = ivec2(floor(pos));
+                if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
+                    vec2 edge = min(pos, res - 1.0 - pos);
+                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
+                    vec2 f = fract(pos);
+                    ivec2 guideOffset = prevGuideOffset(frameCounter);
+                    for (int i = 0; i < 4; ++i) {
+                        ivec2 corner = ivec2(i & 1, i >> 1);
+                        ivec2 q = p + corner;
+                        if (texelFetch(prevGuideTex, q + guideOffset, 0).w != 0.0) continue;
+                        vec2 w = mix(1.0 - f, f, vec2(corner));
+                        float weight = edgeFade * w.x * w.y;
+                        screenSky += weight * texelFetch(colortex5, q, 0).rgb;
+                        coverage += weight;
+                    }
+                    if (coverage >= 0.99999) return screenSky;
                 }
-                if (coverage >= 0.99999) return screenSky;
             }
         }
     #endif
-    return screenSky + (1.0 - coverage) * evalMirrorSky(dir, true);
+    return screenSky + (1.0 - coverage) * evalMirrorSkyEx(dir, useMirrorCache, includeDisc);
 }
 
 void main() {
@@ -255,17 +257,17 @@ void main() {
     if (ssrWeight < 0.999) {
         vec3 fallbackCol;
         float fallbackDist = 1000.0;
+        bool isMirror = usesMirrorDirection(mat.roughness);
         #ifdef VOXEL_GLOBAL_REFLECTIONS
             vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, mat.geoNormal, viewDir, camDist);
             vec3 skyThroughput;
             vec3 vgrCol = traceVoxelGlobalReflection(rayOrig, reflDir, mat.roughness, 128, fallbackDist, skyThroughput);
             if (maxOf(skyThroughput) > 0.0) {
                 #ifdef LUMITHOS_END
-                    vec3 roughSky = evalSky(reflDir, true);
+                    vec3 skyCol = opaqueReflectionSky(reflDir, isMirror, true);
                 #else
-                    vec3 roughSky = evalSky(reflDir, false);
+                    vec3 skyCol = opaqueReflectionSky(reflDir, isMirror, isMirror);
                 #endif
-                vec3 skyCol = usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : roughSky;
                 vgrCol += skyThroughput * skyCol;
             }
             fallbackCol = vgrCol;
@@ -273,14 +275,14 @@ void main() {
             // Outdoor sky fallback uses sharp on-screen sky + 1536x512 cloud cache;
             // enclosed interiors smoothly fall back to local block-light ambient.
             float skyMask = smoothstep(0.02, 0.40, mat.skyLight);
-            #ifdef LUMITHOS_END
-                vec3 roughSkyFallback = evalSky(reflDir, true);
-            #else
-                vec3 roughSkyFallback = evalSky(reflDir, false);
-            #endif
-            vec3 skyFallback = (skyMask > 1e-4)
-                             ? (usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : roughSkyFallback)
-                             : vec3(0.0);
+            vec3 skyFallback = vec3(0.0);
+            if (skyMask > 1e-4) {
+                #ifdef LUMITHOS_END
+                    skyFallback = opaqueReflectionSky(reflDir, isMirror, true);
+                #else
+                    skyFallback = opaqueReflectionSky(reflDir, isMirror, isMirror);
+                #endif
+            }
             vec3 indoorFallback = lpvBlockLighting(worldPos, mat.geoNormal, mat.shadeNormal, rasterBlockLighting(mat.blockLight)) * 0.5;
             fallbackCol = mix(indoorFallback, skyFallback, skyMask);
         #endif
@@ -306,11 +308,7 @@ void main() {
     float specTraceFade = isMetal ? 1.0 : smoothstep(SPECULAR_ROUGH_CUTOFF, 0.50, mat.roughness);
     float specOcc = saturate(pow(NdotV + mat.ao, exp2(-16.0 * mat.roughness - 1.0)) - 1.0 + mat.ao);
 
-    vec3 apTrans = vec3(1.0);
-    if (isEyeInWater == 0) {
-        vec3 apInscatter;
-        evalAerialPerspective(worldPos, -viewDir, mat.skyLight, apTrans, apInscatter);
-    }
+    vec3 apTrans = (isEyeInWater == 0) ? evalAerialTransmittance(worldPos, -viewDir, mat.skyLight) : vec3(1.0);
 
     vec3 base = imageLoad(colorimg0, px).rgb;
     vec3 outLit = base + specularGI * (specTraceFade * envBrdf * specOcc * apTrans);

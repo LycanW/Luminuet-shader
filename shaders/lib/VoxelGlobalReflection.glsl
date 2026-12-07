@@ -5,7 +5,6 @@
 #define TRACE_TERRAIN_GROUPS
 #include "/fx/lib/SceneGeo.glsl"
 #include "/fx/lib/SkyShadow.glsl"
-#include "/fx/lib/Clouds.glsl"
 #include "/fx/lib/RasterLighting.glsl"
 #include "/lib/LightPropagationVolume.glsl"
 
@@ -514,9 +513,6 @@ vec3 traceVoxelGlobalReflection(vec3 rayOrig, vec3 rayDir, float roughness, int 
         vec3 directCol = getDirectLightColor();
         if (maxOf(directCol) > 1e-4) {
             vec3 vis = sampleShadowFastRay(hit.worldPos, hit.normal, rayDir);
-            #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-                if (maxOf(vis) > 1e-4) vis *= evalCloudShadow(hit.worldPos, lightDir);
-            #endif
             direct = directCol * (hitNdotL * vis);
         }
     }

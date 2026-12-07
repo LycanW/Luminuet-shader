@@ -469,13 +469,23 @@ void main() {
     #else
         const bool deferredSpec = false;
     #endif
+    vec3 envReflDir = reflect(-viewDir, mat.shadeNormal);
+    vec3 envSkyRefl = vec3(0.0);
+    if (!deferredSpec || mat.isHand) {
+        #ifdef LUMITHOS_END
+            envSkyRefl = evalSky(envReflDir, true);
+        #elif defined(LUMITHOS_NETHER)
+            if (!mat.isHand) envSkyRefl = evalSky(envReflDir, false);
+        #else
+            envSkyRefl = evalSky(envReflDir, false);
+        #endif
+    }
     vec3 specularGI = diffuseGI;
     if (!deferredSpec && !mat.isHand) {
-        vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
         #ifdef LUMITHOS_END
-            vec3 skyEnv = evalSky(reflDir, true) * horizonVisibility;
+            vec3 skyEnv = envSkyRefl * horizonVisibility;
         #else
-            vec3 skyEnv = evalSky(reflDir, false) * (smoothstep(0.0, 1.0, skyLight) * horizonVisibility);
+            vec3 skyEnv = envSkyRefl * (smoothstep(0.0, 1.0, skyLight) * horizonVisibility);
         #endif
         specularGI = mix(skyEnv, diffuseGI, saturate(mat.roughness * mat.roughness));
     }
@@ -493,20 +503,16 @@ void main() {
     float specTraceFade = isMetal ? 1.0 : smoothstep(SPECULAR_ROUGH_CUTOFF, 0.50, mat.roughness);
     vec3 specEnv;
     if (mat.isHand) {
-        vec3 reflDir = reflect(-viewDir, mat.shadeNormal);
-        vec3 dirProbe = lpvBlockLighting(vec3(0.0), reflDir, reflDir, rasterBlockLighting(handLightmap.x))
-                      + rasterSkyLighting(reflDir, handLightmap.y);
+        vec3 dirProbe = lpvBlockLighting(vec3(0.0), envReflDir, envReflDir, rasterBlockLighting(handLightmap.x))
+                      + rasterSkyLighting(envReflDir, handLightmap.y);
         #ifdef LUMITHOS_END
             float dirSkyVis = 1.0;
-            vec3 skyRefl = evalSky(reflDir, true);
         #elif defined(LUMITHOS_NETHER)
             float dirSkyVis = 0.0;
-            vec3 skyRefl = vec3(0.0);
         #else
-            float dirSkyVis = smoothstep(0.0, 1.0, skyLight) * smoothstep(-0.15, 0.20, reflDir.y);
-            vec3 skyRefl = evalSky(reflDir, false);
+            float dirSkyVis = smoothstep(0.0, 1.0, skyLight) * smoothstep(-0.15, 0.20, envReflDir.y);
         #endif
-        vec3 smoothEnv = dirProbe * (1.0 - dirSkyVis) + skyRefl * dirSkyVis;
+        vec3 smoothEnv = dirProbe * (1.0 - dirSkyVis) + envSkyRefl * dirSkyVis;
         specEnv = mix(smoothEnv, dirProbe, saturate(mat.roughness * mat.roughness));
     } else {
         specEnv = deferredSpec ? diffuseGI * (1.0 - specTraceFade) : mix(diffuseGI, specularGI, specTraceFade);
