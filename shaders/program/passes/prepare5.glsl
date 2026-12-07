@@ -36,7 +36,7 @@ void main() {
         #ifndef LUMITHOS_OVERWORLD
             scale *= 2.0;
         #endif
-        vec4 outIrr = vec4(openIrradiance * scale, 0.0);
+        vec4 outIrr = vec4(openIrradiance * scale, 1.0);
         imageStore(handSkyIrradianceImg, ivec2(index, 0), outIrr);
         imageStore(handSkyIrradianceImg, ivec2(index, 1), outIrr);
     }

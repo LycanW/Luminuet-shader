@@ -260,7 +260,12 @@ void main() {
             vec3 skyThroughput;
             vec3 vgrCol = traceVoxelGlobalReflection(rayOrig, reflDir, mat.roughness, 128, fallbackDist, skyThroughput);
             if (maxOf(skyThroughput) > 0.0) {
-                vec3 skyCol = usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : evalSky(reflDir, true);
+                #ifdef LUMITHOS_END
+                    vec3 roughSky = evalSky(reflDir, true);
+                #else
+                    vec3 roughSky = evalSky(reflDir, false);
+                #endif
+                vec3 skyCol = usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : roughSky;
                 vgrCol += skyThroughput * skyCol;
             }
             fallbackCol = vgrCol;
@@ -268,8 +273,13 @@ void main() {
             // Outdoor sky fallback uses sharp on-screen sky + 1536x512 cloud cache;
             // enclosed interiors smoothly fall back to local block-light ambient.
             float skyMask = smoothstep(0.02, 0.40, mat.skyLight);
+            #ifdef LUMITHOS_END
+                vec3 roughSkyFallback = evalSky(reflDir, true);
+            #else
+                vec3 roughSkyFallback = evalSky(reflDir, false);
+            #endif
             vec3 skyFallback = (skyMask > 1e-4)
-                             ? (usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : evalSky(reflDir, true))
+                             ? (usesMirrorDirection(mat.roughness) ? opaqueReflectionSky(reflDir) : roughSkyFallback)
                              : vec3(0.0);
             vec3 indoorFallback = lpvBlockLighting(worldPos, mat.geoNormal, mat.shadeNormal, rasterBlockLighting(mat.blockLight)) * 0.5;
             fallbackCol = mix(indoorFallback, skyFallback, skyMask);

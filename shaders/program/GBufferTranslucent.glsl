@@ -112,12 +112,22 @@ vec3 translucentReflection(vec3 V, vec3 geoN, vec3 N, vec3 F0, float roughness,
                 vec3 origin = makeCornerSafeRayOrigin(vWorldPos, geoN, V, length(viewPos));
                 int smoothSteps = vMatId == 1 ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : 128;
                 vec3 vgrCol = traceVoxelGlobalReflection(origin, R, roughness, smoothSteps, vgrDist, skyThroughput);
+                #ifdef LUMITHOS_END
+                    vec3 glassSky = evalSky(R, true);
+                #else
+                    vec3 glassSky = usesMirrorDirection(roughness) ? waterReflectionSky(R) : evalSky(R, false);
+                #endif
                 if (maxOf(skyThroughput) > 0.0) {
-                    vgrCol += skyThroughput * (vMatId == 1 ? waterReflectionSky(R) : evalSky(R, false));
+                    vgrCol += skyThroughput * (vMatId == 1 ? waterReflectionSky(R) : glassSky);
                 }
                 radiance = mix(vgrCol, screenColor, screenWeight);
             #else
-                vec3 skyFallback = vMatId == 1 ? waterReflectionSky(R) : evalSky(R, false) * (0.15 + 0.85 * vSkyLight);
+                #ifdef LUMITHOS_END
+                    vec3 glassSky = evalSky(R, true);
+                #else
+                    vec3 glassSky = (usesMirrorDirection(roughness) ? waterReflectionSky(R) : evalSky(R, false)) * (0.15 + 0.85 * vSkyLight);
+                #endif
+                vec3 skyFallback = vMatId == 1 ? waterReflectionSky(R) : glassSky;
                 radiance = mix(skyFallback, screenColor, screenWeight);
             #endif
         }
@@ -217,9 +227,15 @@ void main() {
     // ---- Lighting environment ----
     vec3 lightDir = getShadowLightDir();
     vec3 directCol = getDirectLightColor();
-    bool analyticGlint = !viewFromInside;
-    #if defined(SPECULAR_REFLECTIONS) && defined(LUMITHOS_OVERWORLD)
-        analyticGlint = !isWater; // The reflected sky already contains the disc.
+    #ifdef LUMITHOS_OVERWORLD
+        #ifdef SPECULAR_REFLECTIONS
+            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
+            bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
+        #else
+            bool analyticGlint = !viewFromInside;
+        #endif
+    #else
+        bool analyticGlint = false;
     #endif
     vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
         ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)
