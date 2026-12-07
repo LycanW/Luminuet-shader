@@ -15,7 +15,7 @@ layout(rgba16f) uniform writeonly image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
 layout(rgba32f) uniform writeonly image2D prevGuideImg;
 
-#ifdef DISTANT_HORIZONS
+#ifdef LOD_MOD_ACTIVE
 layout(rgba16f) uniform writeonly image2D colorimg3;
 layout(rgba16f) uniform writeonly image2D colorimg4;
 
@@ -236,7 +236,7 @@ float traceSunScreenSpaceShadow(vec3 viewPos, vec3 viewGeoN, vec3 viewLightDir, 
 
         ivec2 q = ivec2(sampleUV * res);
         float sampleViewZ;
-        #ifdef DISTANT_HORIZONS
+        #ifdef LOD_MOD_ACTIVE
             vec3 sampledView;
             if (!opaqueSceneView(q, sampledView)) continue;
             sampleViewZ = -sampledView.z;
@@ -278,8 +278,8 @@ void main() {
     float depth = texelFetch(depthtex1, px, 0).r;
     vec3 viewPos;
     bool distant = false;
-    #ifdef DISTANT_HORIZONS
-        if (depth >= 0.999999) distant = distantViewAt(dhDepthTex0, px, viewPos);
+    #ifdef LOD_MOD_ACTIVE
+        if (depth >= 0.999999) distant = distantViewAt(LOD_DEPTH_DEFERRED_OPAQUE, px, viewPos);
     #endif
     if (depth >= 0.999999 && !distant) {
         vec3 skyDir = normalize(mat3(gbufferModelViewInverse) * screenToView(vec3(uv, 1.0)));
@@ -294,7 +294,7 @@ void main() {
         imageStore(colorimg0, px, vec4(sky, 1.0));
         imageStore(colorimg5, px, vec4(sky, 1.0));
         imageStore(prevGuideImg, px + prevGuideOffset(frameCounter), vec4(0.0));
-        #ifdef DISTANT_HORIZONS
+        #ifdef LOD_MOD_ACTIVE
             prepareDistantWater(px, 0.0);
         #endif
         return;
@@ -316,7 +316,7 @@ void main() {
         viewPos = screenToView(vec3(uv, depth));
     }
     vec3 worldPos = viewToWorld(viewPos);
-    #if defined(DISTANT_HORIZONS) && defined(TERRAIN_FOG)
+    #if defined(LOD_MOD_ACTIVE) && defined(TERRAIN_FOG)
         if (distant && ((px.x | px.y) & 3) == 0 && !mat.isFoliage && mat.geoNormal.y > 0.75 && mat.skyLight > 0.45)
             captureFogGround(worldPos, true);
     #endif
@@ -466,7 +466,7 @@ void main() {
         vec3 skyEnv = evalSky(reflDir, true) * (smoothstep(0.0, 1.0, skyLight) * horizonVisibility);
         specularGI = mix(skyEnv, diffuseGI, saturate(mat.roughness * mat.roughness));
     }
-    #ifdef DISTANT_HORIZONS
+    #ifdef LOD_MOD_ACTIVE
         prepareDistantWater(px, 0.0);
     #endif
     vec3 emissive   = (mat.emission > 0.0) ? (mat.albedo * (mat.emission * EMISSIVE_SCALE)) : vec3(0.0);

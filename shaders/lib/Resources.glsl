@@ -15,6 +15,9 @@ uniform float far;
 #ifdef DISTANT_HORIZONS
 uniform float dhFarPlane;
 #endif
+#ifdef VOXY
+uniform int vxRenderDistance;
+#endif
 uniform float rainStrength;
 uniform float wetness;
 uniform int   isEyeInWater;
@@ -221,7 +224,11 @@ uniform float renderScaleFactor;
 uniform int fsrJitterPhaseCount;
 
 ivec2 renderRes() {
-    return max(ivec2(floor(displaySize() * renderScaleFactor + 0.5)), ivec2(1));
+    #ifdef VOXY
+        return max(ivec2(displaySize() * renderScaleFactor), ivec2(1));
+    #else
+        return max(ivec2(floor(displaySize() * renderScaleFactor + 0.5)), ivec2(1));
+    #endif
 }
 
 // Render-resolution dimensions (active bottom-left sub-rectangle of G-Buffer / deferred targets).

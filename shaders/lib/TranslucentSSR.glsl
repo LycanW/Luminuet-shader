@@ -25,8 +25,8 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float h
     hitCol = vec3(0.0);
     hitDist = 0.0;
     float farZ = far;
-    #ifdef DISTANT_HORIZONS
-        farZ = max(farZ, dhFarPlane);
+    #ifdef LOD_MOD_ACTIVE
+        farZ = max(farZ, lodFarPlane());
     #endif
     float maxDist = 2.0 * farZ;
     if (viewR.z > 1e-5) maxDist = min(maxDist, (-near * 1.01 - viewPos.z) / viewR.z);
