@@ -5,7 +5,6 @@
 #include "/lib/Resources.glsl"
 #include "/fx/lib/RenderScale.glsl"
 #include "/fx/lib/TerrainGrid.glsl"
-#include "/lib/BlockLightSources.glsl"
 #define WRITE_WATER_BEAMS
 #include "/fx/lib/WaterBeamField.glsl"
 
@@ -16,9 +15,6 @@ void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
     uint slot = voxelLinearIndex(v);
-    #ifdef LPV_BLOCK_LIGHT
-        blockLightSources.cells[slot] = 0u;
-    #endif
     #if defined(WATER_CAUSTICS) && defined(LUMITHOS_OVERWORLD)
         if (slot < uint(64 * 64 + 160 * 160 * waterFluxLayers))
             TERRAIN_WORD(uint(waterHeightWord) + slot) = 0;

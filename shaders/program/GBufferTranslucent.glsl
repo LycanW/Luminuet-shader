@@ -36,7 +36,7 @@ void main() {
     #ifndef TRANSLUCENT_ENTITY
         if (renderStage == MC_RENDER_STAGE_TERRAIN_TRANSLUCENT) vColor.a = 1.0;
         int id = int(mc_Entity.x + 0.5);
-        vMatId = (id == 10001) ? 1 : ((id == 10003 || id == 10004) ? 2 : 0);
+        vMatId = (id == 10001) ? 1 : ((id == 10003) ? 2 : 0);
         // On fluid faces Iris supplies the host block's emission (e.g. waterlogged amethyst).
         vBlockEmit = vMatId == 1 ? 0.0 : saturate(at_midBlock.w / 15.0);
     #endif
