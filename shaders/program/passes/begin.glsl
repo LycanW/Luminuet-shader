@@ -23,7 +23,7 @@ void main() {
         if (slot < lodLightSlots) LOD_LIGHT_SAMPLE(slot) = 0;
         if (slot < lodRegionWords) LOD_LIGHT_REGION(slot) = 0;
     #endif
-    #ifdef TERRAIN_FOG
+    #ifdef LUMI_FOG_TERRAIN_GRID
         if (slot < uint(fogCellCount)) FOG_HEIGHT(slot) = fogMissing;
         if (slot == 0u) {
             FOG_BOTTOM = -fogMissing;

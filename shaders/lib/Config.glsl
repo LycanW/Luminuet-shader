@@ -20,16 +20,26 @@
 #define LPV_BLOCK_LIGHT
 #define SPECULAR_REFLECTIONS
 #define SPECULAR_SSR
-#define VOXEL_GLOBAL_REFLECTIONS
+//#define VOXEL_GLOBAL_REFLECTIONS
 #define ENTITY_REFLECTIONS
 
 #if defined(LPV_BLOCK_LIGHT) || (defined(SPECULAR_REFLECTIONS) && defined(VOXEL_GLOBAL_REFLECTIONS))
     #define VOXEL_SCENE_ACTIVE
 #endif
 #define TAA_ENABLED
-// FSR 3.1 TAAU render resolution scale (requires TAA_ENABLED):
-// 0 = 100% (Native AA), 1 = 77% (Ultra Quality), 2 = 67% (Quality), 3 = 59% (Balanced), 4 = 50% (Performance)
-#define RENDER_SCALE 0 // [0 1 2 3 4]
+#define FSR_ENABLED
+// FSR 3.1 preset: Ultra Quality, Quality, Balanced, Performance.
+#define FSR_QUALITY 2 // [1 2 3 4]
+
+#if defined(TAA_ENABLED) && defined(FSR_ENABLED)
+    #define RENDER_SCALE FSR_QUALITY
+#else
+    #define RENDER_SCALE 0
+    #ifdef FSR_ENABLED
+        #define LUMI_FSR_REQUIRES_TAA
+    #endif
+#endif
+
 #define RCAS_ENABLED
 #define RCAS_SHARPNESS 0.35 // [0.0 0.10 0.20 0.35 0.50 0.70 0.85 1.0]
 
@@ -66,6 +76,8 @@
 #define WAVE_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define AERIAL_PERSPECTIVE
 #define TERRAIN_FOG
+//#define TERRAIN_FOG_MEDIUM
+#define TERRAIN_FOG_HALF_RES
 #define FOG_DENSITY 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0]
 #define STAR_INTENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define VOLUMETRIC_CLOUDS
@@ -81,6 +93,10 @@
     #if RENDER_SCALE == 0
         #define LUMI_FSR_NATIVE_AA
     #endif
+#endif
+
+#ifndef TERRAIN_FOG_MEDIUM
+    #define LUMI_FOG_NO_TERRAIN_MEDIUM
 #endif
 
 // Keep the settings shared, but never run the Overworld cloud renderer in a

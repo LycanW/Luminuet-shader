@@ -313,7 +313,7 @@ void main() {
         viewPos = screenToView(vec3(uv, depth));
     }
     vec3 worldPos = viewToWorld(viewPos);
-    #if defined(LOD_MOD_ACTIVE) && defined(TERRAIN_FOG)
+    #if defined(LOD_MOD_ACTIVE) && defined(LUMI_FOG_TERRAIN_GRID)
         if (distant && ((px.x | px.y) & 3) == 0 && !mat.isFoliage && mat.geoNormal.y > 0.75 && mat.skyLight > 0.45)
             captureFogGround(worldPos, true);
     #endif

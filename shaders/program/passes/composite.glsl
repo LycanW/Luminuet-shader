@@ -8,38 +8,17 @@
 // - ReconstructPrevDepth via atomicMax into binding 7 SSBO.
 // - Writes raw reactive / transparency-composition masks + farthestDepthInMeters -> scratchImg tile (1, 0).
 layout(local_size_x = 8, local_size_y = 8) in;
-#include "/fx/lib/FSR3.glsl"
+#include "/lib/FrontFog.glsl"
 #include "/fx/lib/WaterVolume.glsl"
-#include "/fx/lib/TerrainFog.glsl"
-
 
 uniform sampler2D colortex6;
-uniform sampler2D colortex7;
-uniform sampler2D colortex8;
-uniform sampler2D colortex9;
 uniform sampler2D prevGuideTex;
 
 layout(rgba16f) uniform writeonly image2D scratchImg;
 layout(rgba32f) uniform writeonly image2D lightGuideImg;
-
-float worldFrontDepth(ivec2 px) {
-    float depth = texelFetch(depthtex0, px, 0).r;
-    bool handOverlay = texelFetch(colortex9, px, 0).a > 0.0;
-    #ifdef LOD_MOD_ACTIVE
-        bool nativeWater = texelFetch(colortex7, px, 0).a < 0.5;
-    #else
-        const bool nativeWater = false;
-    #endif
-    if (handOverlay || nativeWater) {
-        vec2 worldDepth = texelFetch(colortex8, px, 0).rg;
-        if (handOverlay) depth = texelFetch(depthtex1, px, 0).r;
-        if (worldDepth != vec2(0.0)) depth = min(depth, (worldDepth.x + worldDepth.y) * (1.0 / 2048.0));
-    }
-    #ifdef LOD_MOD_ACTIVE
-        if (nativeWater && depth < 0.999999) return extendedDepth(linearizeDepth(depth));
-    #endif
-    return fsr3SceneDepth(px, depth, false);
-}
+#ifndef TAA_ENABLED
+layout(rgba16f) uniform writeonly image2D taaHistImg;
+#endif
 
 vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth,
                        out float transMask, out bool hasWorldTranslucent, out bool onlyLodWater) {
@@ -118,9 +97,12 @@ vec3 resolveSceneColor(ivec2 q, bool isHand, float frontDepth, float opaqueDepth
             bg = bg * T + L;
         }
         #ifdef TERRAIN_FOG
-            // Full-res air volumetric fog stopping strictly at the front surface (water surface / terrain / glass).
             if (isEyeInWater == 0 && (!isHand || hasTranslucent)) {
-                applyVolumetricFog(bg, worldDir, 0.0, frontDist, q);
+                #ifdef HALF_RES_FRONT_FOG
+                    applyFrontFog(bg, worldDir, frontDist, q, frontDepth, isWaterPixel, isHand);
+                #else
+                    applyVolumetricFog(bg, worldDir, 0.0, frontDist, q);
+                #endif
             }
         #endif
     }
@@ -202,9 +184,16 @@ void main() {
     bool onlyLodWater;
     vec3 currHdr = resolveSceneColor(px, centerHand, centerDepth0, opaqueTemporalDepth,
                                      transMask, hasWorldTranslucent, onlyLodWater);
-    float currLuma = fsr3RgbToLuma(currHdr);
     bool isTranslucent = (centerDepth0 < opaqueTemporalDepth - 1e-7) || hasWorldTranslucent;
 
+    #ifndef TAA_ENABLED
+        // Native without AA: publish HDR directly for bloom, exposure and final.
+        imageStore(taaHistImg, px + cameraHdrTileOffset(dRes),
+                   roundHalf(vec4(currHdr, centerHand && !isTranslucent ? -2.0 : 0.0)));
+        return;
+    #endif
+
+    float currLuma = fsr3RgbToLuma(currHdr);
     if (centerHand && !isTranslucent) {
         imageStore(scratchImg, px, roundHalf(vec4(currHdr, -1.0)));
         imageStore(scratchImg, px + rawMaskOff, vec4(0.0, 0.0, 0.0, 1.0));
@@ -212,7 +201,7 @@ void main() {
         return;
     }
 
-    #if !defined(TAA_ENABLED) || DEBUG_VIEW == 1 || DEBUG_VIEW == 4
+    #if DEBUG_VIEW == 1 || DEBUG_VIEW == 4
         imageStore(scratchImg, px, roundHalf(vec4(currHdr, currLuma)));
         imageStore(scratchImg, px + rawMaskOff, vec4(0.0, 0.0, FSR3_FP16_MAX, 0.0));
         imageStore(lightGuideImg, px, vec4(0.0, 0.0, centerDepth0, 0.0));
