@@ -39,7 +39,11 @@ void main() {
     #endif
 
     #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1 && DEBUG_VIEW == 0
-    if (slot < 2u * uint(cloudPageCount)) cloudTiles.words[slot] = 0u;
+    if (slot < 2u * cloudPageCount) cloudTiles.words[slot] = 0u;
+    if (slot == 0u) {
+        cloudTiles.fullCommand = uvec4(0u);
+        cloudTiles.partialCommand = uvec4(0u);
+    }
     #endif
     if (slot == 0u) {
         #if defined(VOLUMETRIC_CLOUDS) && CLOUD_MODE == 1
