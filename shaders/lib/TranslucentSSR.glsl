@@ -58,7 +58,8 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float h
     float bestError = 1.0;
     ivec2 hitPx = ivec2(0);
     float hitThickness = 0.0;
-    for (int visit = 0; visit < 256 && t < limit; ++visit) {
+    // Both coarse and pixel intervals consume the same traversal budget.
+    for (int visit = 0; visit < 256 && t < limit;) {
         ivec2 px = clamp(ivec2(floor(start + stepPx * t + boundaryBias)), ivec2(0), lastPx);
         ivec2 cell = (px >> level) << level;
         vec2 boundary = vec2(cell) + forward * float(1 << level);
@@ -70,73 +71,92 @@ float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float h
         float hi = min(limit, nextT + 1.0);
         float z0 = 1.0 / (invZ0 + invZSlope * lo);
         float z1 = 1.0 / (invZ0 + invZSlope * hi);
-        vec2 bounds;
-        vec4 guide;
-        if (level == 0) {
-            guide = texelFetch(prevGuideTex, px + guideOffset, 0);
-            bounds = guide.ww;
-        } else {
-            vec4 tile = texelFetch(lightGuideTex, cell >> 2, 0);
-            bounds = level == 4 ? tile.zw : tile.xy;
-        }
+        vec4 tile = texelFetch(lightGuideTex, cell >> 2, 0);
+        vec2 bounds = level == 4 ? tile.zw : tile.xy;
+        ++visit;
         // Limited to a pixel footprint, never the length of a coarse march
         // step. A foreground bank cannot become a wall extending to infinity.
         float thickness = clamp(0.035 + bounds.y * cone * 1.5, 0.035, 1.5);
         if (bounds.y > 0.0 && min(z0, z1) <= bounds.y + thickness && max(z0, z1) >= bounds.x - thickness) {
-            if (level > 0) {
-                level -= 2;
+            if (level == 4) {
+                level = 2;
                 continue;
             }
-            vec3 eyeRay = screenToView(vec3((vec2(px) + 0.5) / res, 0.5));
-            vec3 surface = eyeRay * (guide.w / -eyeRay.z);
-            vec3 N = mat3(gbufferModelView) * unpackNormal16(uint(guide.x) & 65535u);
-            if (dot(N, eyeRay) > 0.0) N = -N;
-            float facing = -dot(N, viewR);
-            float first = max(0.08, travelSlope * lo * z0);
-            float last = travelSlope * hi * z1;
-            if (facing > 1e-4 && last >= first) {
-                float plane = dot(viewPos - surface, N);
-                float dist = clamp(plane / facing, first, last);
-                float error = abs(plane - dist * facing) / thickness;
-                if (error < bestError) {
-                    vec3 point = viewPos + viewR * dist;
-                    vec2 pos = viewToScreen(point).xy * res;
-                    ivec2 projected = clamp(ivec2(floor(pos)), ivec2(0), lastPx);
-                    float maxDepthGap = max(0.35, thickness * 3.0);
-                    if (abs(guide.w + point.z) > maxDepthGap) {
-                        error = 1.0;
-                    } else if (projected != px) {
-                        vec4 adjacent = texelFetch(prevGuideTex, projected + guideOffset, 0);
-                        vec3 adjN = mat3(gbufferModelView) * unpackNormal16(uint(adjacent.x) & 65535u);
-                        if (dot(adjN, point) > 0.0) adjN = -adjN;
-                        float depthGap = abs(adjacent.w + point.z);
-                        float planeGap = depthGap * abs(dot(adjN, point / -point.z));
-                        // Extrapolate into a neighbor only when it lies on the same surface plane.
-                        if (adjacent.w <= 0.0 || dot(adjN, N) < 0.85 || depthGap > maxDepthGap || planeGap > thickness)
-                            error = 1.0;
-                        else
-                            error = max(error, 0.01);
-                    }
-                    if (error < bestError) {
-                        bestError = error;
-                        hitPx = px;
-                        hitDist = dist;
-                        hitThickness = thickness;
-                        // Only a ray/plane intersection in its own pixel is
-                        // final. A grazing contact at the end of an interval
-                        // must not discard a stronger hit on the next riser.
-                        if (error <= 0.0001) break;
-                        if (error <= 0.65) limit = min(limit, nextT + 2.0);
+            // Visit the same pixel intervals until the ray leaves this 4x4 tile.
+            for (; visit < 256 && t < limit; ++visit) {
+                ivec2 px = clamp(ivec2(floor(start + stepPx * t + boundaryBias)), ivec2(0), lastPx);
+                vec2 boundary = vec2(px) + forward;
+                vec2 crossing = (boundary - start) * invStep;
+                float nextT = min(limit, min(crossing.x, crossing.y));
+                float lo = max(0.0, t - 1.0);
+                float hi = min(limit, nextT + 1.0);
+                float z0 = 1.0 / (invZ0 + invZSlope * lo);
+                float z1 = 1.0 / (invZ0 + invZSlope * hi);
+                vec4 guide = texelFetch(prevGuideTex, px + guideOffset, 0);
+                float thickness = clamp(0.035 + guide.w * cone * 1.5, 0.035, 1.5);
+                if (guide.w > 0.0 && min(z0, z1) <= guide.w + thickness && max(z0, z1) >= guide.w - thickness) {
+                    vec3 eyeRay = screenToView(vec3((vec2(px) + 0.5) / res, 0.5));
+                    vec3 surface = eyeRay * (guide.w / -eyeRay.z);
+                    vec3 N = mat3(gbufferModelView) * unpackNormal16(uint(guide.x) & 65535u);
+                    if (dot(N, eyeRay) > 0.0) N = -N;
+                    float facing = -dot(N, viewR);
+                    float first = max(0.08, travelSlope * lo * z0);
+                    float last = travelSlope * hi * z1;
+                    if (facing > 1e-4 && last >= first) {
+                        float plane = dot(viewPos - surface, N);
+                        float dist = clamp(plane / facing, first, last);
+                        float error = abs(plane - dist * facing) / thickness;
+                        if (error < bestError) {
+                            vec3 point = viewPos + viewR * dist;
+                            vec2 pos = viewToScreen(point).xy * res;
+                            ivec2 projected = clamp(ivec2(floor(pos)), ivec2(0), lastPx);
+                            float maxDepthGap = max(0.35, thickness * 3.0);
+                            if (abs(guide.w + point.z) > maxDepthGap) {
+                                error = 1.0;
+                            } else if (projected != px) {
+                                vec4 adjacent = texelFetch(prevGuideTex, projected + guideOffset, 0);
+                                vec3 adjN = mat3(gbufferModelView) * unpackNormal16(uint(adjacent.x) & 65535u);
+                                if (dot(adjN, point) > 0.0) adjN = -adjN;
+                                float depthGap = abs(adjacent.w + point.z);
+                                float planeGap = depthGap * abs(dot(adjN, point / -point.z));
+                                // Extrapolate into a neighbor only when it lies on the same surface plane.
+                                if (adjacent.w <= 0.0 || dot(adjN, N) < 0.85 || depthGap > maxDepthGap || planeGap > thickness)
+                                    error = 1.0;
+                                else
+                                    error = max(error, 0.01);
+                            }
+                            if (error < bestError) {
+                                bestError = error;
+                                hitPx = px;
+                                hitDist = dist;
+                                hitThickness = thickness;
+                                // Only a ray/plane intersection in its own pixel is
+                                // final. A grazing contact at the end of an interval
+                                // must not discard a stronger hit on the next riser.
+                                if (error <= 0.0001) break;
+                                if (error <= 0.65) limit = min(limit, nextT + 2.0);
+                            }
+                        }
                     }
                 }
+                t = nextT;
+                ivec2 nextPx = ivec2(floor(start + stepPx * t + boundaryBias));
+                ivec2 changed = nextPx ^ px;
+                int boundaryBits = changed.x | changed.y;
+                if (boundaryBits >= 4) {
+                    level = boundaryBits >= 16 ? 4 : 2;
+                    ++visit; // The loop increment is skipped when leaving the tile.
+                    break;
+                }
             }
+            if (bestError <= 0.0001) break;
+            continue;
         }
         t = nextT;
         ivec2 nextPx = ivec2(floor(start + stepPx * t + boundaryBias));
         ivec2 changed = nextPx ^ px;
         int boundaryBits = changed.x | changed.y;
         if (boundaryBits >= 16) level = 4;
-        else if (boundaryBits >= 4) level = max(level, 2);
     }
     if (bestError >= 1.0) return 0.0;
     vec4 hitGuide = texelFetch(prevGuideTex, hitPx + guideOffset, 0);
