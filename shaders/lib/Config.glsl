@@ -12,9 +12,7 @@
 #define SUPER_RES_Y  6
 #define TOTAL_VOXELS 2457600u
 
-#define TERRAIN_TRACE_GROUP_SIZE 4
-#define TERRAIN_TRACE_MAX_PRIMITIVES 256
-#define PRIM_END           0x001fffffu // 21 low bits, above every valid primitive index
+#include "/fx/lib/VoxelTraceConfig.glsl"
 
 // ---- Feature Toggles (Luminuet Raster Pipeline) ----
 #define LPV_BLOCK_LIGHT
@@ -86,6 +84,10 @@
 #define CLOUD_ALTITUDE 192.0 // [140.0 160.0 192.0 220.0 256.0 300.0]
 //#define CLOUD_SHADOWS
 #define DEBUG_VIEW 0 // [0 1 2 3 4]
+
+#if defined(LUMITHOS_OVERWORLD) && defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(VOXEL_GLOBAL_REFLECTIONS)
+    #define LUMI_QUEUED_REFLECTIONS
+#endif
 
 #if defined(TAA_ENABLED) && DEBUG_VIEW == 0
     // PrepareInputs writes zero to rawMasks.r; transparency is in rawMasks.g.

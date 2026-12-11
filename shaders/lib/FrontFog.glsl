@@ -1,7 +1,7 @@
 #ifndef LIB_FRONT_FOG_GLSL
 #define LIB_FRONT_FOG_GLSL
 
-#include "/lib/CompositeDepth.glsl"
+#include "/fx/lib/CompositeDepth.glsl"
 #include "/fx/lib/TerrainFog.glsl"
 
 #ifdef TERRAIN_FOG_HALF_RES

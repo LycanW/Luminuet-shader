@@ -184,16 +184,16 @@ vec4 lpvTerrainSeed(ivec3 cell) {
         );
         uint primIdx = sv.primHead;
         for (int guard = 0; guard < 16 && primIdx != PRIM_END; ++guard) {
-            ScenePrim pr = primPool.prims[primIdx];
-            uint nextIdx = pr.meta.x;
-            uint metaY = pr.meta.y;
+            ScenePrim pr = readScenePrimitive(primIdx);
+            uint nextIdx = pr.traversal.y;
+            uint metaY = pr.material.w;
             bool isWater = (metaY & (1u << 29u)) != 0u;
             if (!isWater) {
                 uint e4 = (metaY >> 24u) & 15u;
                 bool isTrans = (metaY & (1u << 28u)) != 0u;
-                vec2 uv0 = unpackUnorm2x16(pr.uv.y);
-                vec2 uv1 = unpackUnorm2x16(pr.uv.z);
-                vec2 uv2 = unpackUnorm2x16(pr.uv.w);
+                vec2 uv0 = unpackUnorm2x16(pr.material.x);
+                vec2 uv1 = unpackUnorm2x16(pr.material.y);
+                vec2 uv2 = unpackUnorm2x16(pr.material.z);
                 vec3 tintSrgb = unpackUnorm4x8(metaY).rgb;
                 if (e4 > 0u) {
                     bestEmit4 = max(bestEmit4, e4);

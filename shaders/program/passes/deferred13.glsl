@@ -340,9 +340,16 @@ void main() {
         // Negative linear depth marks first-person hand so denoiser/SSR skip it and TAAU detects hand disocclusion.
         imageStore(prevGuideImg, guidePx, vec4(0.0, 0.0, 0.0, -1.0));
     } else {
+        // SSR and VGR share this guide. Keep the raster block ID alongside the depth and face normal.
+        #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(VOXEL_GLOBAL_REFLECTIONS)
+            ivec3 rasterVoxel = ivec3(floor(worldToVoxelPos(worldPos - mat.geoNormal * 0.02)));
+            float guideVoxel = inVoxelBounds(rasterVoxel) ? float(voxelLinearIndex(rasterVoxel) + 1u) : 0.0;
+        #else
+            float guideVoxel = float(packNormal16(mat.shadeNormal));
+        #endif
         imageStore(prevGuideImg, guidePx, vec4(
             float(surfaceGuide),
-            float(packNormal16(mat.shadeNormal)),
+            guideVoxel,
             mat.roughness,
             -viewPos.z
         ));
@@ -500,7 +507,7 @@ void main() {
     // and sharp 1536x512 cloud cache, then added onto colorimg0 with matching aerial perspective.
     vec3 envBrdf = evalEnvBRDF(F0_rgb, NdotV, mat.roughness);
     vec3 kD_env  = isMetal ? vec3(0.0) : (1.0 - envBrdf);
-    float specTraceFade = isMetal ? 1.0 : smoothstep(SPECULAR_ROUGH_CUTOFF, 0.50, mat.roughness);
+    float specTraceFade = specularTraceWeight(mat.roughness, isMetal);
     vec3 specEnv;
     if (mat.isHand) {
         vec3 dirProbe = lpvBlockLighting(vec3(0.0), envReflDir, envReflDir, rasterBlockLighting(handLightmap.x))
@@ -570,5 +577,6 @@ void main() {
         ));
     #endif
 
-    imageStore(colorimg0, px, vec4(finalLit, 1.0));
+    // Preserve analytic highlight peaks through lighting and keep the RGBA16F store finite.
+    imageStore(colorimg0, px, vec4(min(finalLit, vec3(65504.0)), 1.0));
 }

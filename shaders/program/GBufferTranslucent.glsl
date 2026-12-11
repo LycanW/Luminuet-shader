@@ -1,3 +1,4 @@
+#define LUMI_READONLY_REFLECTION_GEOMETRY
 // Forward LabPBR shading for translucent terrain and entities.
 // Writes separable layers resolved in composite TAA so opaque speculars behind glass are preserved:
 //   colortex6.rgb = reflected + in-scattered + emitted radiance, .a = layer opacity (1 - luma(T))
@@ -10,6 +11,7 @@
 #include "/lib/WaterSurface.glsl"
 #include "/lib/LightPropagationVolume.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
+#include "/lib/TranslucentVoxelReflection.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
@@ -90,6 +92,17 @@ void main() {
         }
     #endif
 
+    #ifdef LUMI_TRANSLUCENT_VOXEL_REFLECTION
+        if (isWater && isEyeInWater != 1) {
+            shadeAirSideWater(vWorldPos, viewPos, waveSurface, waveDetail, geoN, V, camDist, thickness,
+                vColor.rgb, vSkyLight, vBlockEmit, fragPx, radianceOut, transmitOut);
+            float scaledDepth = max(gl_FragCoord.z, 1e-7) * 2048.0;
+            float depthHigh = round(scaledDepth);
+            layerDepthOut = vec2(depthHigh, scaledDepth - depthHigh);
+            return;
+        }
+    #endif
+
     // ---- Material parameters ----
     #ifdef TRANSLUCENT_ENTITY
         const bool viewFromInside = false;
@@ -127,37 +140,8 @@ void main() {
     bool metal = isLabPBRMetal(f0Raw);
 
     vec3 surfaceFresnel = fresnelSchlick(F0, NdotV);
-    vec3 transmittedFraction = metal ? vec3(0.0) : (1.0 - surfaceFresnel);
-
-    // ---- Lighting environment ----
-    vec3 lightDir = getShadowLightDir();
-    vec3 directCol = getDirectLightColor();
-    #ifdef LUMITHOS_OVERWORLD
-        #ifdef SPECULAR_REFLECTIONS
-            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
-            bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
-        #else
-            bool analyticGlint = !viewFromInside;
-        #endif
-    #else
-        bool analyticGlint = false;
-    #endif
-    vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
-        ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)
-        : vec3(0.0);
-    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
-        if (maxOf(sunVis) > 1e-4) {
-            sunVis *= evalCloudShadow(vWorldPos, lightDir);
-        }
-    #endif
-
-    vec3 ambient = rasterSkyLighting(geoN, vSkyLight);
-    if (!isWater) ambient += lpvBlockLighting(vWorldPos, geoN, N, rasterBlockLighting(vBlockLight));
-
-    float traceWeight = metal ? 1.0 : 1.0 - smoothstep(0.50, SPECULAR_ROUGH_CUTOFF, roughness);
-    vec3 envWeight = isWater ? surfaceFresnel : evalEnvBRDF(F0, NdotV, roughness);
-    vec3 env = envWeight * ambient;
-    vec3 reflected = env;
+    float traceWeight = specularTraceWeight(roughness, metal);
+    bool badAirDirection = false;
     bool doAirTrace = false;
     vec3 airR = vec3(0.0);
     vec3 airWeight = vec3(0.0);
@@ -167,7 +151,7 @@ void main() {
             airR = sampleReflectionDirection(V, N, roughness, fragPx, frameCounter, H);
             float reflNdotL = dot(N, airR);
             if (min(dot(geoN, airR), reflNdotL) <= 1e-4) {
-                reflected = env * (1.0 - traceWeight);
+                badAirDirection = true;
             } else {
                 doAirTrace = true;
                 airWeight = isWater ? surfaceFresnel : fresnelSchlick(F0, saturate(dot(V, H)));
@@ -178,19 +162,22 @@ void main() {
         }
     #endif
 
-    // Single unified ray-trace loop shares SSR, VGR and sky evaluation across air-side and submerged interfaces.
+    vec3 rayResult = vec3(0.0);
     #ifndef TRANSLUCENT_ENTITY
-        WaterMedium insideMedium;
+        #ifndef LUMI_TRANSLUCENT_VOXEL_REFLECTION
+            WaterMedium insideMedium;
+        #endif
         float snellF = 0.0;
         if (viewFromInside) {
-            insideMedium = cameraWaterMedium();
+            #ifndef LUMI_TRANSLUCENT_VOXEL_REFLECTION
+                insideMedium = cameraWaterMedium();
+            #endif
             snellF = evalSnellInternalFresnel(saturate(dot(V, N)));
         }
         int rayCount = viewFromInside ? (snellF < 1.0 ? 2 : 1) : (doAirTrace ? 1 : 0);
     #else
         int rayCount = doAirTrace ? 1 : 0;
     #endif
-    vec3 rayResult = vec3(0.0);
     for (int rayIdx = min(frameCounter, 0); rayIdx < rayCount; ++rayIdx) {
         #ifndef TRANSLUCENT_ENTITY
             bool submergedRay = viewFromInside && (rayIdx == 0);
@@ -207,6 +194,13 @@ void main() {
             vec3 ssrOrigin = viewPos + mat3(gbufferModelView) * geoN * 0.04;
         #endif
 
+        #ifdef LUMI_TRANSLUCENT_VOXEL_REFLECTION
+            vec3 worldStart = viewFromInside
+                ? insideStart
+                : makeCornerSafeRayOrigin(vWorldPos, geoN, V, camDist);
+            vec3 radiance = traceTranslucentVoxelReflection(worldStart, ssrOrigin, dir, vWorldPos,
+                roughness, isWater, viewFromInside, submergedRay);
+        #else
         vec3 screenColor = vec3(0.0);
         float screenWeight = 0.0, screenDist = 0.0;
         #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
@@ -234,11 +228,12 @@ void main() {
                 vec3 worldStart = viewFromInside
                     ? insideStart
                     : makeCornerSafeRayOrigin(vWorldPos, geoN, V, camDist);
+                float vgrRough = viewFromInside ? 0.018 : roughness;
+                int smoothSteps = (viewFromInside || isWater) ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : 128;
                 bool runVgr = !viewFromInside || inVoxelBounds(ivec3(floor(worldToVoxelPos(worldStart))));
                 if (runVgr) {
-                    float vgrRough = viewFromInside ? 0.018 : roughness;
-                    int smoothSteps = (viewFromInside || isWater) ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : 128;
-                    local = traceVoxelGlobalReflection(worldStart, dir, vgrRough, smoothSteps, hitDist, skyThroughput);
+                    TraceHit worldHit = traceVoxelReflectionGeometry(worldStart, dir, vgrRough, smoothSteps);
+                    local = shadeVoxelReflectionHit(worldHit, dir, vgrRough, hitDist, skyThroughput);
                     if (viewFromInside && (hitDist <= 0.0 || hitDist >= 999.0)) hitDist = deepWaterDistance;
                 }
             #endif
@@ -261,12 +256,44 @@ void main() {
             }
             radiance = mix(local, screenColor, screenWeight);
         }
+        #endif
         #ifndef TRANSLUCENT_ENTITY
             rayResult = (rayIdx == 0) ? radiance : mix(radiance, rayResult, snellF);
         #else
             rayResult = radiance;
         #endif
     }
+
+    vec3 transmittedFraction = metal ? vec3(0.0) : (1.0 - surfaceFresnel);
+
+    // ---- Lighting environment ----
+    vec3 lightDir = getShadowLightDir();
+    vec3 directCol = getDirectLightColor();
+    #ifdef LUMITHOS_OVERWORLD
+        #ifdef SPECULAR_REFLECTIONS
+            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
+            bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
+        #else
+            bool analyticGlint = !viewFromInside;
+        #endif
+    #else
+        bool analyticGlint = false;
+    #endif
+    vec3 sunVis = (!isWater || analyticGlint) && maxOf(directCol) > 1e-4 && dot(geoN, lightDir) > 0.0
+        ? sampleShadowPCSS(vWorldPos, geoN, stbn2D(fragPx, frameCounter, 13u).x)
+        : vec3(0.0);
+    #if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_SHADOWS)
+        if (maxOf(sunVis) > 1e-4) {
+            sunVis *= evalCloudShadow(vWorldPos, lightDir);
+        }
+    #endif
+
+    vec3 ambient = rasterSkyLighting(geoN, vSkyLight);
+    if (!isWater) ambient += lpvBlockLighting(vWorldPos, geoN, N, rasterBlockLighting(vBlockLight));
+
+    vec3 envWeight = isWater ? surfaceFresnel : evalEnvBRDF(F0, NdotV, roughness);
+    vec3 env = envWeight * ambient;
+    vec3 reflected = badAirDirection ? env * (1.0 - traceWeight) : env;
     if (doAirTrace) {
         reflected = mix(env, clamp(rayResult, vec3(0.0), vec3(roughness < 0.12 ? 32.0 : 12.0)) * airWeight, traceWeight);
     }
@@ -290,6 +317,9 @@ void main() {
             T *= transmittedFraction;
         } else {
             float depth = geoN.y < -0.5 ? max(vWorldPos.y - eyePos.y, 0.0) : 0.0;
+            #ifdef LUMI_TRANSLUCENT_VOXEL_REFLECTION
+                WaterMedium insideMedium = cameraWaterMedium();
+            #endif
             vec3 wT, wL;
             waterSegment(eyePos, -V, camDist, depth, insideMedium, wT, wL);
             L = rayResult * wT + wL;
