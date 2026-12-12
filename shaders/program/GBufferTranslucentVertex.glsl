@@ -1,3 +1,4 @@
+#define LUMI_READONLY_REFLECTION_GEOMETRY
 #include "/lib/Resources.glsl"
 
 in vec4 at_tangent;
