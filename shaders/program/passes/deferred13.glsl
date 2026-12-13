@@ -13,7 +13,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform writeonly image2D colorimg0;
 layout(rgba16f) uniform writeonly image2D colorimg5;
-layout(rgba32f) uniform writeonly image2D prevGuideImg;
+layout(rg32f) uniform writeonly image2D prevGuideImg;
+
 
 #ifdef LOD_MOD_ACTIVE
 layout(rgba16f) uniform writeonly image2D colorimg3;
@@ -338,21 +339,15 @@ void main() {
     ivec2 guidePx = px + prevGuideOffset(frameCounter);
     if (mat.isHand) {
         // Negative linear depth marks first-person hand so denoiser/SSR skip it and TAAU detects hand disocclusion.
-        imageStore(prevGuideImg, guidePx, vec4(0.0, 0.0, 0.0, -1.0));
+        imageStore(prevGuideImg, guidePx, vec4(0.0, -1.0, 0.0, 0.0));
     } else {
-        // SSR and VGR share this guide. Keep the raster block ID alongside the depth and face normal.
+        // Preserve both temporal tiles. Only VGR needs a current-frame voxel ID.
+        imageStore(prevGuideImg, guidePx, vec4(float(surfaceGuide), -viewPos.z, 0.0, 0.0));
         #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(VOXEL_GLOBAL_REFLECTIONS)
             ivec3 rasterVoxel = ivec3(floor(worldToVoxelPos(worldPos - mat.geoNormal * 0.02)));
             float guideVoxel = inVoxelBounds(rasterVoxel) ? float(voxelLinearIndex(rasterVoxel) + 1u) : 0.0;
-        #else
-            float guideVoxel = float(packNormal16(mat.shadeNormal));
+            imageStore(prevGuideImg, rasterIdCoord(px), vec4(guideVoxel));
         #endif
-        imageStore(prevGuideImg, guidePx, vec4(
-            float(surfaceGuide),
-            guideVoxel,
-            mat.roughness,
-            -viewPos.z
-        ));
     }
 
     // Direct Sunlight / Moonlight:

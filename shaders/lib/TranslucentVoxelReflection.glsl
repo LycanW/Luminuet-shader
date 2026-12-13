@@ -7,55 +7,35 @@ vec3 waterLocalLighting(vec3 pos, vec3 normal) {
 
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LIB_VOXEL_GLOBAL_REFLECTION_GLSL) && !defined(TRANSLUCENT_ENTITY)
 #define LUMI_TRANSLUCENT_VOXEL_REFLECTION
+#include "/lib/ReflectionContinuation.glsl"
 
 vec3 traceTranslucentVoxelReflection(vec3 worldStart, vec3 viewStart, vec3 direction, vec3 surfacePos,
                                     float roughness, bool isWater, bool viewFromInside, bool submergedRay, float skyLight,
                                     out vec3 unresolved) {
     unresolved = vec3(0.0);
-    bool originInGrid = inVoxelBounds(ivec3(floor(worldToVoxelPos(worldStart))));
-    // Above-water rays and glass inside the grid validate a world hit against the screen.
-    bool geometryFirst = !viewFromInside && (isWater || originInGrid);
-    vec3 screenColor = vec3(0.0);
-    float screenWeight = 0.0;
-    if (!geometryFirst) {
-        float screenDist;
-        screenWeight = traceTranslucentSSR(viewStart, mat3(gbufferModelView) * direction, screenColor, screenDist);
-        if (submergedRay && screenWeight > 0.0) {
-            screenColor = immersedRayColor(screenColor, surfacePos, direction, screenDist, cameraWaterMedium());
-        }
-        if (screenWeight >= 1.0) return screenColor;
-    }
-
     float vgrRoughness = viewFromInside ? 0.018 : roughness;
     int smoothSteps = (viewFromInside || isWater) ? 2 * VOXEL_RES_XZ + VOXEL_RES_Y : 128;
-    bool traceGeometry = !viewFromInside || originInGrid;
     float atlasLod = vgrRoughness < 0.25 ? 0.0 : 1.0;
-    VoxelHitRecord record = makeVoxelHitRecord(PRIM_END, 0u, 0.0, vec3(1.0));
-    if (traceGeometry) {
-        int maxSteps = vgrRoughness < 0.22 ? smoothSteps : 48;
-        record = traceTranslucentVoxelRecord(worldStart, direction, maxSteps, atlasLod, true, true);
-    }
-
-    // A miss needs only the transmission carried by the compact record.
-    bool hitSurface = record.winner < PRIM_END || record.winner > VGR_STEP_LIMIT;
-    bool positiveHit = hitSurface && record.distance > 0.0;
-    if (geometryFirst && !positiveHit) {
-        screenWeight = traceTranslucentSSR(viewStart, mat3(gbufferModelView) * direction, screenColor);
-        if (screenWeight >= 1.0) return screenColor;
-    }
+    int maxSteps = vgrRoughness < 0.22 ? smoothSteps : 48;
+    VoxelHitRecord record = traceTranslucentVoxelRecord(worldStart, direction, maxSteps, atlasLod, true, true);
     TraceHit hit = resolveVoxelHitRecord(record, worldStart, direction, atlasLod);
-    if (geometryFirst && positiveHit) {
+    vec3 screenColor = vec3(0.0);
+    float screenWeight = 0.0;
+    float screenDist = hit.dist;
+    if (hit.hit && hit.dist > 0.0) {
         screenWeight = reprojectReflectionHit(hit, direction, screenColor);
-        if (screenWeight >= 1.0) return screenColor;
+    } else if (canContinueReflection(record)) {
+        screenWeight = continueReflection(record, viewStart, direction, ivec2(-1), 0.08, screenColor, screenDist);
     }
+    if (submergedRay && screenWeight > 0.0) {
+        screenColor = immersedRayColor(screenColor, surfacePos, direction, screenDist, cameraWaterMedium());
+    }
+    if (screenWeight >= 1.0) return screenColor;
 
-    vec3 local = vec3(0.0);
-    vec3 skyThroughput = vec3(1.0);
-    float hitDist = deepWaterDistance;
-    if (traceGeometry) {
-        local = shadeVoxelReflectionHit(hit, direction, vgrRoughness, hitDist, skyThroughput);
-        if (viewFromInside && (hitDist <= 0.0 || hitDist >= 999.0)) hitDist = deepWaterDistance;
-    }
+    vec3 skyThroughput;
+    float hitDist;
+    vec3 local = shadeVoxelReflectionHit(hit, direction, vgrRoughness, hitDist, skyThroughput);
+    if (viewFromInside && (hitDist <= 0.0 || hitDist >= 999.0)) hitDist = deepWaterDistance;
     if (submergedRay) {
         local = immersedRayColor(local, surfacePos, direction, hitDist, cameraWaterMedium());
     } else if (maxOf(skyThroughput) > 0.0) {

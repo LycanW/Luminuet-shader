@@ -221,7 +221,8 @@ vec2 screenSize()       { return vec2(renderRes()); }
 vec2 texelSize()        { return 1.0 / screenSize(); }
 vec2 renderScaleRatio() { return screenSize() / displaySize(); }
 
-// Ping-pong tile offset for prevGuideImg (2x1 tiles at renderRes).
+// The first two tiles ping-pong. VGR uses a third tile for the current ID only.
+ivec2 rasterIdCoord(ivec2 px) { return px + ivec2(2 * renderRes().x, 0); }
 ivec2 prevGuideOffset(int frame) {
     return ivec2((frame & 1) * renderRes().x, 0);
 }

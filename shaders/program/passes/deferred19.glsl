@@ -1,5 +1,5 @@
 // Pass: Opaque Hi-Z Screen-Space Reflections & Sharp Sky/Cloud Reflection Combine (Luminuet)
-// Runs immediately after deferred18 (4x4 & 16x16 linear depth pyramid in lightGuideTex) and
+// Runs immediately after deferred18 (current-frame depth hierarchy in lightGuideTex) and
 // deferred15 (1536x512 angular cloud cache), using current-frame colortex5 & prevGuideTex
 // for zero-reprojection-lag, zero-roughness-gap mirror and glossy reflections.
 #include "/fx/lib/MirrorSky.glsl"
@@ -7,11 +7,20 @@
 #include "/fx/lib/RasterLighting.glsl"
 #include "/lib/LightPropagationVolume.glsl"
 #ifdef VOXEL_GLOBAL_REFLECTIONS
+#ifdef SPECULAR_SSR
+#define LUMI_VGR_INLINE
+#define LUMI_VGR_RECORD_TRACE
+#endif
 #include "/lib/VoxelGlobalReflection.glsl"
 #endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
+#ifdef LUMI_SCREEN_TRACE
+layout(rgba16f) uniform writeonly image2D scratchImg;
+#elif defined(LUMI_SCREEN_RESOLVE)
+uniform sampler2D scratchTex;
+#endif
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform image2D colorimg4;
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
@@ -19,17 +28,10 @@ layout(rgba16f) uniform image2D colorimg4;
 vec3 opaqueRadianceTexel(ivec2 px) { return texelFetch(colortex5, px, 0).rgb; }
 #include "/fx/lib/OpaqueSurfaceFilter.glsl"
 
-// Front-to-back Hi-Z ray/plane screen-space reflection tracer on current-frame opaque geometry.
-float traceOpaqueSSR(ivec2 originPx, vec3 viewPos, vec3 viewR, out vec3 hitCol, out float hitDist) {
-    ScreenReflectionHit hit = traceScreenPyramid(viewPos, viewR, originPx, 0.025, false);
-    hitDist = hit.distance;
 #ifdef VOXEL_GLOBAL_REFLECTIONS
-    const bool voxelFallback = true;
-#else
-    const bool voxelFallback = false;
+#include "/fx/lib/ReflectionHitReprojection.glsl"
+#include "/lib/ReflectionContinuation.glsl"
 #endif
-    return sampleScreenReflection(hit, viewPos, viewR, voxelFallback, false, hitCol);
-}
 #endif
 
 void main() {
@@ -71,22 +73,46 @@ void main() {
     vec3 ssrCol = vec3(0.0);
     float hitDist = 1000.0;
     float ssrWeight = 0.0;
-    #ifdef SPECULAR_SSR
+    #ifdef LUMI_SCREEN_RESOLVE
+        vec4 staged = texelFetch(scratchTex, px, 0);
+        ssrCol = staged.rgb;
+        ssrWeight = staged.w;
+        hitDist = imageLoad(colorimg4, px).w;
+    #elif defined(VOXEL_GLOBAL_REFLECTIONS)
+        vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, mat.geoNormal, viewDir, camDist);
+        #ifdef SPECULAR_SSR
+            VoxelHitRecord record = traceVoxelReflectionGeometry(rayOrig, reflDir, mat.roughness, 128);
+            TraceHit hit = resolveVoxelHitRecord(record, rayOrig, reflDir, mat.roughness < 0.25 ? 0.0 : 1.0);
+            if (hit.hit && hit.dist > 0.0) {
+                hitDist = hit.dist;
+                ssrWeight = reprojectReflectionHit(hit, reflDir, ssrCol);
+            } else if (canContinueReflection(record)) {
+                ssrWeight = continueReflection(record, opaqueScreenOrigin(viewPos, mat.geoNormal), reflDir, px, 0.025, ssrCol, hitDist);
+            }
+        #else
+            TraceHit hit = traceVoxelReflectionGeometry(rayOrig, reflDir, mat.roughness, 128);
+        #endif
+    #elif defined(SPECULAR_SSR)
         vec3 viewGeoN = normalize(mat3(gbufferModelView) * mat.geoNormal);
         vec3 viewR = normalize(mat3(gbufferModelView) * reflDir);
         vec3 traceOrigin = viewPos + viewGeoN * clamp(0.012 + (-viewPos.z) * 0.001, 0.012, 0.06);
-        ssrWeight = traceOpaqueSSR(px, traceOrigin, viewR, ssrCol, hitDist);
+        ScreenReflectionHit hit = traceScreenPyramid(traceOrigin, viewR, px, 0.025);
+        hitDist = hit.distance;
+        ssrWeight = sampleScreenReflection(hit, traceOrigin, viewR, false, false, ssrCol);
     #endif
 
+    #ifdef LUMI_SCREEN_TRACE
+        imageStore(scratchImg, px, vec4(ssrCol, ssrWeight));
+        imageStore(colorimg4, px, vec4(imageLoad(colorimg4, px).rgb, hitDist));
+    #else
     vec3 specularGI = ssrCol;
     float specDist = hitDist;
     if (ssrWeight < 0.999) {
         vec3 fallbackCol;
         float fallbackDist = 1000.0;
         #ifdef VOXEL_GLOBAL_REFLECTIONS
-            vec3 rayOrig = makeCornerSafeRayOrigin(worldPos, mat.geoNormal, viewDir, camDist);
             vec3 skyThroughput;
-            vec3 vgrCol = traceVoxelGlobalReflection(rayOrig, reflDir, mat.roughness, 128, fallbackDist, skyThroughput);
+            vec3 vgrCol = shadeVoxelReflectionHit(hit, reflDir, mat.roughness, fallbackDist, skyThroughput);
             if (maxOf(skyThroughput) > 0.0) {
                 vgrCol += skyThroughput * reflectionSky(reflDir, isMirror, mat.skyLight);
             }
@@ -126,5 +152,6 @@ void main() {
     vec3 base = imageLoad(colorimg0, px).rgb;
     vec3 outLit = base + specularGI * (specTraceFade * envBrdf * specOcc * apTrans);
     imageStore(colorimg0, px, vec4(min(outLit, vec3(65504.0)), 1.0));
+    #endif
     #endif
 }

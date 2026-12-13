@@ -36,7 +36,7 @@ Luminuet is the lightweight, high-frame-rate companion to [**Lumithos**](https:/
 
 ### Hybrid SSR + Voxel Global Reflections (VGR)
 
-Screen-space reflections handle crisp, directly visible surfaces at high speed, while **Voxel Global Reflections (VGR)** seamlessly take over for off-screen, behind-camera, occluded, indoor, and grazing-angle surfaces. Stairs, slabs, fences, and optional nearby entities retain their real geometry in reflections without stretched screen-space artifacts.
+**VGR** traces the reflection ray first. Visible hits reuse raster lighting after depth, normal and voxel checks. Occluded and off-screen hits use voxel shading. Hi-Z SSR continues unresolved rays that remain on screen.
 
 ### Fast physical raster lighting & multi-bounce GTAO
 
@@ -117,7 +117,7 @@ These are in-game settings—you do not need to edit shader files. Menu names be
 | I want to… | Where to look | Start here |
 | --- | --- | --- |
 | **Get even more FPS** | Color & Post-Processing → FSR 3.1 / Upscaling & AA | Keep **FSR Temporal AA / Upscaling** on and try **FSR Render Scale: 67% (Quality)**. |
-| **Tune reflections** | Lighting & Reflections | Toggle **Voxel Global Reflections (VGR)** for off-screen/behind-camera reflections, **Specular SSR Pre-Pass** for screen-space hits, or disable **Entity Reflections** to skip entity voxelization. |
+| **Tune reflections** | Lighting & Reflections | Toggle **Voxel Global Reflections (VGR)** for off-screen/behind-camera reflections, **Screen-Space Reflections (SSR)** for screen-space hits, or disable **Entity Reflections** to skip entity voxelization. |
 | **Adjust shadow quality** | Lighting & Reflections | Adjust **Shadow Map Resolution** and **Shadow Distance** to balance sharpness and reach. |
 | **Change the sky** | Sky & Atmosphere | Switch **Cloud Type** between Nubis low clouds and Blocky, and adjust **Cloud Shadows** or **Fog Density**. |
 | **Add texture relief** | Materials | Enable **Block Relief (LabPBR)** with a height-map resource pack and tune **Maximum Relief Depth**. |
@@ -148,8 +148,8 @@ Vanilla textures do not include PBR maps. Add a **LabPBR 1.3** resource pack for
 
 - **Non-GS voxelization + Voxel Global Reflections (VGR)**: terrain is voxelized directly in the shadow vertex stage without a geometry shader using dual geometry tracks (compact 6-face descriptors for full cubes + triangle records for stairs/slabs/fences) and a **16³ → 4³ → 1³** occupancy hierarchy. Single-bounce VGR shades hits with the fast raster lighting model + segment aerial perspective.
   - Voxelization: [`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl), [`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl), [`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl) (optional entities).
-  - Reflection tracing & hybrid handover: [`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl), [`deferred19.glsl`](shaders/program/passes/deferred19.glsl), [`TranslucentSSR.glsl`](shaders/lib/TranslucentSSR.glsl).
-- **Sharpness-aware SSR → VGR handover**: inside the voxel volume, Hi-Z SSR evaluates camera grazing incidence and reflection-to-camera pixel stretch so blurred grazing screen pixels smoothly yield to full-resolution VGR, while distant out-of-grid reflections retain SSR.
+  - Reflection tracing & hybrid handover: [`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl), [`deferred_reflections.glsl`](shaders/program/passes/deferred_reflections.glsl), [`ReflectionContinuation.glsl`](shaders/lib/ReflectionContinuation.glsl).
+- **VGR and Hi-Z SSR** use the same reflection direction with separate offsets for the voxel and raster surfaces. Hi-Z checks the visible segment before the voxel endpoint for raster-only geometry. If no surface is found before the ray leaves the screen, sky lighting fills the remainder.
 - **Shared `Lumi-FX` visual core**: clouds, atmosphere, Milky Way, End nebulae, block relief, water optics, multi-bounce GTAO, FSR 3.1 TAAU, and camera metering live in `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)).
 
 </details>

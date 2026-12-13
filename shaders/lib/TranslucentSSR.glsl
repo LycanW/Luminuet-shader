@@ -18,7 +18,7 @@ vec3 opaqueRadianceTexel(ivec2 px) { return imageLoad(colorimg0, px).rgb; }
 
 float traceTranslucentSSR(vec3 viewPos, vec3 viewR, out vec3 hitCol, out float hitDist) {
     hitCol = vec3(0.0);
-    ScreenReflectionHit hit = traceScreenPyramid(viewPos, viewR, ivec2(-1), 0.08, false);
+    ScreenReflectionHit hit = traceScreenPyramid(viewPos, viewR, ivec2(-1), 0.08);
     hitDist = hit.distance;
     #ifdef LIB_VOXEL_GLOBAL_REFLECTION_GLSL
         const bool voxelFallback = true;

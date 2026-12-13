@@ -36,7 +36,7 @@ Luminuet 是路径追踪光影包 [**Lumithos**](https://github.com/LycanW/Lumit
 
 ### 混合 SSR + 体素全局反射（VGR）
 
-正面清晰可见的表面优先由高速 Hi-Z 屏幕空间反射（SSR）直接复用，而在屏幕外、玩家背后、被遮挡区域、室内以及大角度掠射面上无缝交棒给**体素全局反射（VGR）**。楼梯、台阶、栅栏以及可选的附近实体都能在反射中保留真实轮廓，避免屏幕空间拉伸发糊。
+**体素全局反射（VGR）** 优先追踪反射射线。命中点通过深度、法线和体素编号验证后复用光栅光照，屏幕外或被遮挡的命中点采用体素着色。未命中且仍在屏幕内的射线交给 Hi-Z SSR 续追。
 
 ### 高效物理光栅光照与多重反弹 GTAO
 
@@ -148,8 +148,8 @@ Nubis 风格低云可以形成连片云带或分散云群，并微调云型、�
 
 - **无几何着色器体素化 + 体素全局反射（VGR）**：地形在阴影顶点阶段以 Non-GS 方式捕获至双轨道数据结构（完整方块用紧凑 6 面描述符，非完整方块用三角形列表），配合 **16³ → 4³ → 1³** 占用层级跳过空白区域。单跳 VGR 命中后直接复用快速光栅光照模型与分段大气透视一步着色。
   - 体素捕获：[`TerrainShadowVertex.glsl`](shaders/fx/program/TerrainShadowVertex.glsl)、[`SceneVoxelization.glsl`](shaders/fx/lib/SceneVoxelization.glsl)、[`ShadowGeometry.glsl`](shaders/fx/program/ShadowGeometry.glsl)（可选实体）。
-  - 反射追踪与混合交棒：[`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl)、[`deferred19.glsl`](shaders/program/passes/deferred19.glsl)、[`TranslucentSSR.glsl`](shaders/lib/TranslucentSSR.glsl)。
-- **清晰度感知的 SSR → VGR 智能交棒**：在体素网格覆盖范围内，Hi-Z SSR 根据主视角入射角与反射拉伸比动态让权，防止大角度发糊的屏幕像素抢占高分辨率 VGR；超出体素范围则自动保留 SSR 覆盖远景。
+  - 反射追踪与混合交棒：[`VoxelGlobalReflection.glsl`](shaders/lib/VoxelGlobalReflection.glsl)、[`deferred_reflections.glsl`](shaders/program/passes/deferred_reflections.glsl)、[`ReflectionContinuation.glsl`](shaders/lib/ReflectionContinuation.glsl)。
+- **VGR 与 Hi-Z SSR 接力**共用反射方向，分别按体素与光栅表面偏移起点。Hi-Z 会检查体素终点之前仍在屏幕内的区间，保留仅在光栅深度中可见的细节。直到出屏仍未命中时，使用天空光照。
 - **共享 `Lumi-FX` 视觉核心**：体积云、物理大气、银河、末地星云、方块视差、水体光学、多重反弹 GTAO、FSR 3.1 TAAU 与相机测光均由 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）提供。
 
 </details>

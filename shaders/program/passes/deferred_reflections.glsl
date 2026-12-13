@@ -12,7 +12,7 @@
 #define LUMI_OPAQUE_TERRAIN_TRACE
 #endif
 // Pass: Opaque Hi-Z Screen-Space Reflections & Sharp Sky/Cloud Reflection Combine (Luminuet)
-// Runs immediately after deferred18 (4x4 & 16x16 linear depth pyramid in lightGuideTex) and
+// Runs immediately after deferred18 (current-frame depth hierarchy in lightGuideTex) and
 // deferred15 (1536x512 angular cloud cache), using current-frame colortex5 & prevGuideTex
 // for zero-reprojection-lag, zero-roughness-gap mirror and glossy reflections.
 #include "/fx/lib/MirrorSky.glsl"
@@ -32,17 +32,7 @@ layout(rgba16f) uniform image2D colorimg4;
 vec3 opaqueRadianceTexel(ivec2 px) { return texelFetch(colortex5, px, 0).rgb; }
 #include "/fx/lib/OpaqueSurfaceFilter.glsl"
 
-// Front-to-back Hi-Z ray/plane screen-space reflection tracer on current-frame opaque geometry.
-float traceOpaqueSSR(ivec2 originPx, vec3 viewPos, vec3 viewR, out vec3 hitCol, out float hitDist) {
-    ScreenReflectionHit hit = traceScreenPyramid(viewPos, viewR, originPx, 0.025, true);
-    hitDist = hit.distance;
-#ifdef VOXEL_GLOBAL_REFLECTIONS
-    const bool voxelFallback = true;
-#else
-    const bool voxelFallback = false;
-#endif
-    return sampleScreenReflection(hit, viewPos, viewR, voxelFallback, false, hitCol);
-}
+#include "/lib/ReflectionContinuation.glsl"
 #endif
 
 #include "/fx/lib/ReflectionHitReprojection.glsl"
@@ -70,7 +60,7 @@ const ivec3 workGroups = ivec3(1, 1, 1);
 layout(std430, binding = 10) restrict writeonly buffer VoxelReflectionRecords {
     VoxelHitRecord records[];
 } voxelRecords;
-#elif defined(LUMI_VGR_RECORD_SHADE)
+#elif defined(LUMI_VGR_RECORD_SHADE) || REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
 layout(std430, binding = 10) restrict readonly buffer VoxelReflectionRecords {
     VoxelHitRecord records[];
 } voxelRecords;
@@ -114,8 +104,8 @@ void classifyReflectionPixels() {
 }
 #endif
 
-#if defined(LUMI_VGR_RECORD_TRACE) || defined(LUMI_VGR_RECORD_SHADE)
-void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out float roughness, out bool isMirror, out float skyLight) {
+#if defined(LUMI_VGR_RECORD_TRACE) || defined(LUMI_VGR_RECORD_SHADE) || REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
+void makeOpaqueReflectionRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out float roughness, out bool isMirror, out float skyLight) {
     float depth = texelFetch(depthtex1, px, 0).r;
     GBufferMat mat = readGBuffer(px);
     vec2 uv = (vec2(px) + 0.5) * texelSize();
@@ -136,20 +126,29 @@ void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out floa
         direction = sampleGGXVNDF(viewDir, mat.shadeNormal, mat.roughness, sampleBlueNoiseRG(px, samplingFrame), halfVector);
     }
     direction = clampReflectionAboveGeo(direction, mat.geoNormal, viewDir);
-    rayOrig = makeCornerSafeRayOrigin(worldPos, mat.geoNormal, viewDir, camDist);
+    #if REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
+        rayOrig = opaqueScreenOrigin(viewPos, mat.geoNormal);
+    #else
+        rayOrig = makeCornerSafeRayOrigin(worldPos, mat.geoNormal, viewDir, camDist);
+    #endif
 }
 #endif
 
+// Bit 31 is unused by valid pixel coordinates (height < 32768).
+// Only non-unit transmission needs the original full-precision record.
+const uint transmissionFlag = 0x80000000u;
+
 #ifdef LUMI_VGR_RECORD_SHADE
-vec4 shadeOpaqueVoxelRecord(ivec2 px, uint index) {
+vec4 shadeOpaqueVoxelRecord(ivec2 px, uint index, out bool enqueue, inout uint coord) {
     vec3 rayOrig, direction;
     float roughness, skyLight;
     bool isMirror;
-    makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror, skyLight);
+    makeOpaqueReflectionRay(px, rayOrig, direction, roughness, isMirror, skyLight);
     VoxelHitRecord record = voxelRecords.records[index];
     TraceHit hit = resolveVoxelHitRecord(record, rayOrig, direction, roughness < 0.25 ? 0.0 : 1.0);
-    ivec3 originCell = ivec3(floor(worldToVoxelPos(rayOrig)));
     bool resolved = hit.hit && hit.dist > 0.0;
+    enqueue = !resolved && canContinueReflection(record);
+    if (enqueue && any(notEqual(hit.throughput, vec3(1.0)))) coord = transmissionFlag | index;
     vec3 screenColor = vec3(0.0);
     float screenWeight = resolved ? reprojectReflectionHit(hit, direction, screenColor) : 0.0;
     float hitDist = hit.dist;
@@ -162,7 +161,7 @@ vec4 shadeOpaqueVoxelRecord(ivec2 px, uint index) {
         }
         color = mix(voxelColor, screenColor, screenWeight);
     }
-    return vec4(color, resolved ? hitDist : -(hitDist + 1.0));
+    return vec4(color, hitDist);
 }
 #endif
 
@@ -182,9 +181,8 @@ void collectScreenFallbacks() {
     if (index < reflectionDispatch.count) {
         coord = reflectionPixels.coordinates[index];
         ivec2 px = ivec2(int(coord & 65535u), int(coord >> 16u));
-        vec4 staged = shadeOpaqueVoxelRecord(px, index);
+        vec4 staged = shadeOpaqueVoxelRecord(px, index, add, coord);
         imageStore(scratchImg, px, staged);
-        add = staged.w < 0.0;
         if (add) offset = atomicAdd(screenLocalCount, 1u);
     }
 
@@ -224,29 +222,39 @@ void main() {
         uint index = ((gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x) << 6u) + gl_LocalInvocationIndex;
         #if REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
             if (index >= reflectionDispatch.screenCount) return;
-            uint offset = uint(res.x) * uint(res.y);
+            uint entry = reflectionPixels.coordinates[uint(res.x * res.y) + index];
+            bool transmitted = (entry & transmissionFlag) != 0u;
+            index = entry & ~transmissionFlag;
+            uint coord = transmitted ? reflectionPixels.coordinates[index] : entry;
         #else
             if (index >= reflectionDispatch.count) return;
-            const uint offset = 0u;
+            uint coord = reflectionPixels.coordinates[index];
         #endif
-        uint coord = reflectionPixels.coordinates[offset + index];
         ivec2 px = ivec2(int(coord & 65535u), int(coord >> 16u));
     #else
         ivec2 px = ivec2(gl_GlobalInvocationID.xy);
         if (any(greaterThanEqual(px, res))) return;
     #endif
 
-    #if REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
-        vec4 staged = imageLoad(scratchImg, px);
-        if (staged.w >= 0.0) return;
-    #endif
     #if defined(LUMI_VGR_RECORD_TRACE)
         vec3 rayOrig, direction;
         float roughness, skyLight;
         bool isMirror;
-        makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror, skyLight);
+        makeOpaqueReflectionRay(px, rayOrig, direction, roughness, isMirror, skyLight);
         VoxelHitRecord hit = traceVoxelReflectionGeometry(rayOrig, direction, roughness, 128);
         voxelRecords.records[index] = hit;
+    #elif REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
+        vec3 viewOrigin, direction, screenColor;
+        float roughness, skyLight, screenDist;
+        bool isMirror;
+        makeOpaqueReflectionRay(px, viewOrigin, direction, roughness, isMirror, skyLight);
+        vec4 staged = imageLoad(scratchImg, px);
+        float weight = traceReflectionScreenSegment(viewOrigin, direction, px, 0.025, screenColor, screenDist);
+        if (transmitted && weight > 0.0) {
+            applyReflectionTransmission(voxelRecords.records[index], screenDist, screenColor);
+        }
+        vec3 result = mix(staged.rgb, screenColor, weight);
+        imageStore(scratchImg, px, vec4(result, weight > 0.5 ? screenDist : staged.w));
     #else
     float depth = texelFetch(depthtex1, px, 0).r;
     #if REFLECTION_PHASE == REFLECTION_COMBINE
@@ -266,31 +274,9 @@ void main() {
     vec3 viewDir = -eyeToSurf / max(camDist, 1e-4);
     mat.shadeNormal = fixGrazingShadeNormal(mat.shadeNormal, mat.geoNormal, viewDir);
     bool isMirror = usesMirrorDirection(mat.roughness);
-    float specDist;
-    vec3 specularGI;
-    #if REFLECTION_PHASE == REFLECTION_SCREEN_TRACE
-        vec3 direction;
-        if (isMirror) {
-            direction = reflect(-viewDir, mat.shadeNormal);
-        } else {
-            int samplingFrame = frameCounter;
-            vec3 halfVector;
-            direction = sampleGGXVNDF(viewDir, mat.shadeNormal, mat.roughness, sampleBlueNoiseRG(px, samplingFrame), halfVector);
-        }
-        direction = clampReflectionAboveGeo(direction, mat.geoNormal, viewDir);
-        vec3 viewNormal = normalize(mat3(gbufferModelView) * mat.geoNormal);
-        vec3 viewR = normalize(mat3(gbufferModelView) * direction);
-        vec3 origin = viewPos + viewNormal * clamp(0.012 + (-viewPos.z) * 0.001, 0.012, 0.06);
-        vec3 screenColor;
-        float screenDist;
-        float weight = traceOpaqueSSR(px, origin, viewR, screenColor, screenDist);
-        vec3 result = mix(staged.rgb, screenColor, weight);
-        float distance = weight > 0.5 ? screenDist : -staged.w - 1.0;
-        imageStore(scratchImg, px, vec4(result, distance));
-    #else
-            vec4 reflection = texelFetch(scratchTex, px, 0);
-        specularGI = reflection.rgb;
-        specDist = reflection.w;
+    vec4 reflection = texelFetch(scratchTex, px, 0);
+    vec3 specularGI = reflection.rgb;
+    float specDist = reflection.w;
     float specClamp = (mat.roughness < 0.12) ? 32.0 : 12.0;
     specularGI = min(max(specularGI, vec3(0.0)), vec3(specClamp));
     if (any(isnan(specularGI)) || any(isinf(specularGI))) specularGI = vec3(0.0);
@@ -315,7 +301,6 @@ void main() {
     vec3 base = imageLoad(colorimg0, px).rgb;
     vec3 outLit = base + specularGI * (specTraceFade * envBrdf * specOcc * apTrans);
     imageStore(colorimg0, px, vec4(min(outLit, vec3(65504.0)), 1.0));
-    #endif
     #endif // LUMI_VGR_RECORD_TRACE
     #endif
 }
