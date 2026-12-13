@@ -9,7 +9,6 @@ vec3 sampleReflectionDirection(vec3 viewDir, vec3 shadeNormal, float roughness, 
 }
 #include "/fx/lib/DistantDepth.glsl"
 
-#include "/fx/lib/ScreenReflectionTrace.glsl"
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 layout(rgba16f) uniform readonly image2D colorimg0;
 

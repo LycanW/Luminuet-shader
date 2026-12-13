@@ -1,11 +1,17 @@
 #ifndef LIB_TRANSLUCENT_VOXEL_REFLECTION_GLSL
 #define LIB_TRANSLUCENT_VOXEL_REFLECTION_GLSL
 
+vec3 waterLocalLighting(vec3 pos, vec3 normal) {
+    return lpvBlockLighting(pos, normal, rasterBlockLighting(vBlockLight));
+}
+
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR) && defined(LIB_VOXEL_GLOBAL_REFLECTION_GLSL) && !defined(TRANSLUCENT_ENTITY)
 #define LUMI_TRANSLUCENT_VOXEL_REFLECTION
 
 vec3 traceTranslucentVoxelReflection(vec3 worldStart, vec3 viewStart, vec3 direction, vec3 surfacePos,
-                                    float roughness, bool isWater, bool viewFromInside, bool submergedRay) {
+                                    float roughness, bool isWater, bool viewFromInside, bool submergedRay, float skyLight,
+                                    out vec3 unresolved) {
+    unresolved = vec3(0.0);
     bool originInGrid = inVoxelBounds(ivec3(floor(worldToVoxelPos(worldStart))));
     // Above-water rays and glass inside the grid validate a world hit against the screen.
     bool geometryFirst = !viewFromInside && (isWater || originInGrid);
@@ -54,17 +60,14 @@ vec3 traceTranslucentVoxelReflection(vec3 worldStart, vec3 viewStart, vec3 direc
         local = immersedRayColor(local, surfacePos, direction, hitDist, cameraWaterMedium());
     } else if (maxOf(skyThroughput) > 0.0) {
         bool mirrorSky = viewFromInside || isWater || usesMirrorDirection(roughness);
-        #ifdef LUMITHOS_END
-            const bool includeDisc = true;
-        #else
-            bool includeDisc = mirrorSky;
-        #endif
-        local += skyThroughput * waterReflectionSkyEx(direction, mirrorSky, includeDisc);
+        local += translucentReflectionSky(direction, mirrorSky, reflectionSkyVisibility(skyLight),
+            skyThroughput, screenWeight, unresolved);
     }
     return mix(local, screenColor, screenWeight);
 }
-vec3 traceAirSideWaterReflection(vec3 origin, vec3 start, vec3 direction, vec3 surface, float roughness, ivec2 pixel) {
-    return traceTranslucentVoxelReflection(origin, start, direction, surface, roughness, true, false, false);
+vec3 traceAirSideWaterReflection(vec3 origin, vec3 start, vec3 direction, vec3 surface,
+                                 float roughness, ivec2 pixel, float skyLight, out vec3 unresolved) {
+    return traceTranslucentVoxelReflection(origin, start, direction, surface, roughness, true, false, false, skyLight, unresolved);
 }
 
 #include "/fx/lib/AirSideWaterSurface.glsl"

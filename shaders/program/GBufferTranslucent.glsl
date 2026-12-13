@@ -11,7 +11,6 @@
 #include "/lib/WaterSurface.glsl"
 #include "/lib/LightPropagationVolume.glsl"
 #include "/fx/lib/MaterialMaps.glsl"
-#include "/lib/TranslucentVoxelReflection.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
@@ -24,6 +23,7 @@ in vec4  vTangent;
 in vec3  vWorldPos;
 in float vSkyLight;
 in float vBlockLight;
+#include "/lib/TranslucentVoxelReflection.glsl"
 #ifdef TRANSLUCENT_ENTITY
     const float vBlockEmit = 0.0;
     const int vMatId = 0;
@@ -163,6 +163,7 @@ void main() {
     #endif
 
     vec3 rayResult = vec3(0.0);
+    vec3 unresolved = vec3(0.0);
     #ifndef TRANSLUCENT_ENTITY
         #ifndef LUMI_TRANSLUCENT_VOXEL_REFLECTION
             WaterMedium insideMedium;
@@ -199,7 +200,7 @@ void main() {
                 ? insideStart
                 : makeCornerSafeRayOrigin(vWorldPos, geoN, V, camDist);
             vec3 radiance = traceTranslucentVoxelReflection(worldStart, ssrOrigin, dir, vWorldPos,
-                roughness, isWater, viewFromInside, submergedRay);
+                roughness, isWater, viewFromInside, submergedRay, vSkyLight, unresolved);
         #else
         vec3 screenColor = vec3(0.0);
         float screenWeight = 0.0, screenDist = 0.0;
@@ -244,15 +245,12 @@ void main() {
             #endif
             if (maxOf(skyThroughput) > 0.0) {
                 bool mirrorSky = viewFromInside || isWater || usesMirrorDirection(roughness);
-                #ifdef LUMITHOS_END
-                    vec3 skyCol = waterReflectionSkyEx(dir, mirrorSky, true);
-                #else
-                    vec3 skyCol = waterReflectionSkyEx(dir, mirrorSky, mirrorSky);
-                    #if !defined(VOXEL_GLOBAL_REFLECTIONS) || defined(TRANSLUCENT_ENTITY)
-                        if (!viewFromInside && !isWater) skyCol *= (0.15 + 0.85 * vSkyLight);
-                    #endif
+                float visibility = reflectionSkyVisibility(vSkyLight);
+                #if defined(LUMITHOS_NETHER) && (!defined(VOXEL_GLOBAL_REFLECTIONS) || defined(TRANSLUCENT_ENTITY))
+                    // Keep the dim Nether environment used for untraced glass.
+                    if (!viewFromInside && !isWater) visibility = ambientReflectionWeight(vSkyLight);
                 #endif
-                local += skyThroughput * skyCol;
+                local += translucentReflectionSky(dir, mirrorSky, visibility, skyThroughput, screenWeight, unresolved);
             }
             radiance = mix(local, screenColor, screenWeight);
         }
@@ -271,7 +269,7 @@ void main() {
     vec3 directCol = getDirectLightColor();
     #ifdef LUMITHOS_OVERWORLD
         #ifdef SPECULAR_REFLECTIONS
-            // Water and mirror-smooth glass already reflect the real sky disc via waterReflectionSky.
+            // Water and mirror-smooth glass already reflect the real sky disc via reflectionSky.
             bool analyticGlint = !viewFromInside && !isWater && !usesMirrorDirection(roughness);
         #else
             bool analyticGlint = !viewFromInside;
@@ -289,6 +287,9 @@ void main() {
     #endif
 
     vec3 ambient = rasterSkyLighting(geoN, vSkyLight);
+    #ifndef SPECULAR_REFLECTIONS
+        if (isWater) ambient *= reflectionSkyVisibility(vSkyLight);
+    #endif
     if (!isWater) ambient += lpvBlockLighting(vWorldPos, geoN, N, rasterBlockLighting(vBlockLight));
 
     vec3 envWeight = isWater ? surfaceFresnel : evalEnvBRDF(F0, NdotV, roughness);
@@ -313,8 +314,13 @@ void main() {
     if (isWater) {
         if (!viewFromInside) {
             waterLookingIn(vWorldPos, -V, thickness, waterMedium(vColor.rgb, vSkyLight), T, L);
-            L = transmittedFraction * L + reflected + sunSpec;
-            T *= transmittedFraction;
+            #ifdef SPECULAR_REFLECTIONS
+                if (!doAirTrace) unresolved = vec3(1.0);
+            #else
+                unresolved = vec3(1.0 - reflectionSkyVisibility(vSkyLight));
+            #endif
+            vec3 localLight = maxOf(unresolved) > 0.0 ? waterLocalLighting(vWorldPos, geoN) : vec3(0.0);
+            composeWaterReflection(T, L, surfaceFresnel, reflected + sunSpec, unresolved, localLight);
         } else {
             float depth = geoN.y < -0.5 ? max(vWorldPos.y - eyePos.y, 0.0) : 0.0;
             #ifdef LUMI_TRANSLUCENT_VOXEL_REFLECTION

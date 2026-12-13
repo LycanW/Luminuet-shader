@@ -27,7 +27,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(rgba16f) uniform image2D colorimg0;
 layout(rgba16f) uniform image2D colorimg4;
-#include "/fx/lib/ScreenReflectionTrace.glsl"
 #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
 
 vec3 opaqueRadianceTexel(ivec2 px) { return texelFetch(colortex5, px, 0).rgb; }
@@ -47,41 +46,6 @@ float traceOpaqueSSR(ivec2 originPx, vec3 viewPos, vec3 viewR, out vec3 hitCol, 
 #endif
 
 #include "/fx/lib/ReflectionHitReprojection.glsl"
-
-// Reuses unobstructed current-frame on-screen sky/clouds when inside the frustum,
-// and falls back to the 1536x512 paged cloud cache via evalMirrorSky elsewhere.
-vec3 opaqueReflectionSky(vec3 dir, bool useMirrorCache, bool includeDisc) {
-    vec3 screenSky = vec3(0.0);
-    float coverage = 0.0;
-    #if defined(SPECULAR_REFLECTIONS) && defined(SPECULAR_SSR)
-        if (useMirrorCache) {
-            vec4 clip = gbufferProjection * vec4(mat3(gbufferModelView) * dir, 0.0);
-            if (clip.w > 1e-5) {
-                vec2 uv = 0.5 + 0.5 * (clip.xy / clip.w + currentTaaJitterNdc());
-                vec2 res = screenSize();
-                vec2 pos = uv * res - 0.5;
-                ivec2 p = ivec2(floor(pos));
-                if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p + 1, ivec2(res)))) {
-                    vec2 edge = min(pos, res - 1.0 - pos);
-                    float edgeFade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
-                    vec2 f = fract(pos);
-                    ivec2 guideOffset = prevGuideOffset(frameCounter);
-                    for (int i = 0; i < 4; ++i) {
-                        ivec2 corner = ivec2(i & 1, i >> 1);
-                        ivec2 q = p + corner;
-                        if (texelFetch(prevGuideTex, q + guideOffset, 0).w != 0.0) continue;
-                        vec2 w = mix(1.0 - f, f, vec2(corner));
-                        float weight = edgeFade * w.x * w.y;
-                        screenSky += weight * texelFetch(colortex5, q, 0).rgb;
-                        coverage += weight;
-                    }
-                    if (coverage >= 0.99999) return screenSky;
-                }
-            }
-        }
-    #endif
-    return screenSky + (1.0 - coverage) * evalMirrorSkyEx(dir, useMirrorCache, includeDisc);
-}
 
 layout(std430, binding = 3) coherent buffer ReflectionDispatch {
     uvec4 groups;
@@ -151,7 +115,7 @@ void classifyReflectionPixels() {
 #endif
 
 #if defined(LUMI_VGR_RECORD_TRACE) || defined(LUMI_VGR_RECORD_SHADE)
-void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out float roughness, out bool isMirror) {
+void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out float roughness, out bool isMirror, out float skyLight) {
     float depth = texelFetch(depthtex1, px, 0).r;
     GBufferMat mat = readGBuffer(px);
     vec2 uv = (vec2(px) + 0.5) * texelSize();
@@ -163,6 +127,7 @@ void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out floa
     mat.shadeNormal = fixGrazingShadeNormal(mat.shadeNormal, mat.geoNormal, viewDir);
     isMirror = usesMirrorDirection(mat.roughness);
     roughness = mat.roughness;
+    skyLight = mat.skyLight;
     if (isMirror) {
         direction = reflect(-viewDir, mat.shadeNormal);
     } else {
@@ -178,9 +143,9 @@ void makeOpaqueVoxelRay(ivec2 px, out vec3 rayOrig, out vec3 direction, out floa
 #ifdef LUMI_VGR_RECORD_SHADE
 vec4 shadeOpaqueVoxelRecord(ivec2 px, uint index) {
     vec3 rayOrig, direction;
-    float roughness;
+    float roughness, skyLight;
     bool isMirror;
-    makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror);
+    makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror, skyLight);
     VoxelHitRecord record = voxelRecords.records[index];
     TraceHit hit = resolveVoxelHitRecord(record, rayOrig, direction, roughness < 0.25 ? 0.0 : 1.0);
     ivec3 originCell = ivec3(floor(worldToVoxelPos(rayOrig)));
@@ -193,11 +158,7 @@ vec4 shadeOpaqueVoxelRecord(ivec2 px, uint index) {
         vec3 skyThroughput;
         vec3 voxelColor = shadeVoxelReflectionHit(hit, direction, roughness, hitDist, skyThroughput);
         if (maxOf(skyThroughput) > 0.0) {
-            #ifdef LUMITHOS_END
-                voxelColor += skyThroughput * opaqueReflectionSky(direction, isMirror, true);
-            #else
-                voxelColor += skyThroughput * opaqueReflectionSky(direction, isMirror, isMirror);
-            #endif
+            voxelColor += skyThroughput * reflectionSky(direction, isMirror, skyLight);
         }
         color = mix(voxelColor, screenColor, screenWeight);
     }
@@ -281,9 +242,9 @@ void main() {
     #endif
     #if defined(LUMI_VGR_RECORD_TRACE)
         vec3 rayOrig, direction;
-        float roughness;
+        float roughness, skyLight;
         bool isMirror;
-        makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror);
+        makeOpaqueVoxelRay(px, rayOrig, direction, roughness, isMirror, skyLight);
         VoxelHitRecord hit = traceVoxelReflectionGeometry(rayOrig, direction, roughness, 128);
         voxelRecords.records[index] = hit;
     #else
