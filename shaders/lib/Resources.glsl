@@ -68,7 +68,7 @@ uniform sampler2D  colortex15; // blocks_s specular atlas
 
 // ---- Voxel Grid & 64-Way Occupancy Hierarchy ----
 #ifdef STAGE_VOXEL_GRID_WRITE
-    layout(r8ui) uniform uimage3D voxelGridImg;
+    layout(r16ui) uniform uimage3D voxelGridImg;
 #else
     uniform usampler3D voxelGridTex;
 #endif

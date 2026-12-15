@@ -15,11 +15,14 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 const ivec3 workGroups = ivec3(20, 12, 20); // exact 160 x 96 x 160 = 2,457,600 threads
 
+layout(std430,binding=9) restrict buffer AADFData { uvec4 headers[600]; uint boxes[38400]; uvec4 prevMask[38400]; };
 void main() {
     ivec3 v = ivec3(gl_GlobalInvocationID.xyz);
     if (!inVoxelBounds(v)) return;
 
     imageStore(voxelGridImg, v, uvec4(0u));
+    uint maskSlot=voxelLinearIndex(v);
+    if(maskSlot<38400u) prevMask[maskSlot]=uvec4(0u);
     if (all(lessThan(v, ivec3(BRICK_RES_XZ, BRICK_RES_Y, BRICK_RES_XZ)))) {
         imageStore(brickOccImg, v, uvec4(0u));
     }
