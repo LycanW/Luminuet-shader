@@ -81,7 +81,7 @@ With a LabPBR height-map resource pack, opaque terrain gains pixel-accurate rece
 | **Resource pack** | None required. Use a **LabPBR 1.3** resource pack for authored PBR materials and block relief. |
 
 > [!NOTE]
-> Luminuet mounts its shared core as a Git submodule at `shaders/fx/` ([`Lumi-FX`](https://github.com/LycanW/Lumi-FX)). Clone with `--recursive` (or run `git submodule update --init --recursive`) so `shaders/fx/` is populated before loading the pack in Iris.
+> This pack includes [Lumi-FX](https://github.com/LycanW/Lumi-FX) in `shaders/fx/`. For a GitHub ZIP, extract the archive and place the folder containing `shaders/` directly in `shaderpacks/`.
 
 ## Performance reference
 
@@ -100,11 +100,10 @@ Reference setup and performance during everyday gameplay:
 
 1. **Recommended: Vulkan.** Install a Vulkan-enabled Iris build for your Minecraft version, follow that build's renderer/dependency instructions, and enable the Vulkan backend.
    - **OpenGL alternative**: install standard **Iris + Sodium** for your Minecraft version and launch that game profile.
-2. Clone the repository with submodules into your Minecraft instance's `shaderpacks/` folder:
+2. To install with Git, run the following command in your game instance’s `shaderpacks/` folder.
    ```bash
-   git clone --recursive https://github.com/LycanW/Luminuet-shader.git Luminuet
+   git clone https://github.com/LycanW/Luminuet-shader.git Luminuet
    ```
-   *(If you already cloned without `--recursive`, run `git submodule update --init --recursive` inside the pack folder.)*
 3. In Minecraft, open **Options → Video Settings → Shader Packs**, select **Luminuet**, and apply it.
 4. Start with the default settings and open **Shader Pack Settings** to customize as needed.
 
@@ -127,7 +126,7 @@ These are in-game settings—you do not need to edit shader files. Menu names be
 
 ### How is Luminuet different from Lumithos?
 
-Both packs share the exact same [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) sky, clouds, water, atmosphere, LabPBR materials, FSR 3.1, and camera pipeline. [**Lumithos**](https://github.com/LycanW/Lumithos-shader) runs full hybrid path-traced diffuse GI, surface radiance caching, and multi-bounce reflections, while **Luminuet** replaces path-traced diffuse GI with fast raster lighting + multi-bounce GTAO while keeping single-bounce **Voxel Global Reflections (VGR)** for significantly higher frame rates.
+Both packs use the [`Lumi-FX`](https://github.com/LycanW/Lumi-FX) sky, clouds, water, atmosphere, LabPBR materials, FSR 3.1, and camera pipeline. [**Lumithos**](https://github.com/LycanW/Lumithos-shader) runs full hybrid path-traced diffuse GI, surface radiance caching, and multi-bounce reflections, while **Luminuet** replaces path-traced diffuse GI with fast raster lighting + multi-bounce GTAO while keeping single-bounce **Voxel Global Reflections (VGR)** for significantly higher frame rates.
 
 ### Do I need an RTX card? Does FSR generate frames?
 
