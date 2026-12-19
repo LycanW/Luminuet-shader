@@ -81,7 +81,7 @@ Nubis 风格低云可以形成连片云带或分散云群，并微调云型、�
 | **资源包** | 无强制要求。如需资源包制作的 PBR 材质和方块凹凸效果，请使用 **LabPBR 1.3** 资源包。 |
 
 > [!NOTE]
-> Luminuet 通过 Git 子模块将共享核心挂载在 `shaders/fx/`（[`Lumi-FX`](https://github.com/LycanW/Lumi-FX)）。请使用 `git clone --recursive`（或在目录内运行 `git submodule update --init --recursive`）确保 `shaders/fx/` 已完整拉取。
+> 本仓库在 `shaders/fx/` 内置 [Lumi-FX](https://github.com/LycanW/Lumi-FX) 源码。下载 GitHub ZIP 后解压，将直接包含 `shaders/` 的文件夹放入 `shaderpacks/`。
 
 ## 性能参考
 
@@ -100,15 +100,14 @@ Nubis 风格低云可以形成连片云带或分散云群，并微调云型、�
 
 1. **优先推荐 Vulkan**：安装与你的 Minecraft 版本匹配、支持 Vulkan 的 Iris 构建，按说明配置渲染器与依赖并启用 Vulkan 后端。
    - **OpenGL 备选**：安装与你的 Minecraft 版本匹配的标准版 **Iris + Sodium** 并启动对应实例。
-2. 将仓库连同子模块一起克隆到游戏实例的 `shaderpacks/` 目录：
+2. 如使用 Git 安装，在游戏实例的 `shaderpacks/` 目录中执行以下命令。
    ```bash
-   git clone --recursive https://github.com/LycanW/Luminuet-shader.git Luminuet
+   git clone https://github.com/LycanW/Luminuet-shader.git Luminuet
    ```
-   *（若此前未带 `--recursive` 克隆，请在光影包目录内执行 `git submodule update --init --recursive`。）*
 3. 在游戏中打开 **选项 → 视频设置 → 光影包**，选择 **Luminuet** 并应用。
 4. 建议先使用默认设置，再按需打开**光影包设置**微调。
 
-**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 子模块已完整拉取），不要多套一层目录。
+**列表里找不到？** 请确认 `shaderpacks/` 下直接对应的光影包文件夹内包含 `shaders/`（且 `shaders/fx/` 文件完整），不要多套一层目录。
 
 ## 按需调整
 
